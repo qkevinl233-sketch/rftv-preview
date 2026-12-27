@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 64" width="48" height="64">
+  <defs>
+    <linearGradient id="fs-g" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#ffffff"/>
+      <stop offset="45%" stop-color="#d7c299"/>
+      <stop offset="85%" stop-color="#8b7652"/>
+      <stop offset="100%" stop-color="#4d412d"/>
+    </linearGradient>
+  </defs>
+  <!-- First Stand vanguard spear-blade trophy -->
+  <polygon points="24,6 34,20 29,43 19,43 14,20" fill="url(#fs-g)" stroke="#fff4dc" stroke-width="1.1"/>
+  <polygon points="24,11 29,21 24,39 19,21" fill="#1d2129" opacity="0.5"/>
+  <polygon points="24,16 26,22 24,31 22,22" fill="#e5be70"/>
+  <rect x="20" y="43" width="8" height="7" fill="url(#fs-g)"/>
+  <path d="M13 50 L35 50 L37 59 L11 59 Z" fill="#191c22" stroke="#d7c299" stroke-width="1.2"/>
+</svg>

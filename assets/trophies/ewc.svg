@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 64" width="48" height="64">
+  <defs>
+    <linearGradient id="ewc-g" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#fff0b8"/>
+      <stop offset="40%" stop-color="#e5b84c"/>
+      <stop offset="78%" stop-color="#a87720"/>
+      <stop offset="100%" stop-color="#5f4110"/>
+    </linearGradient>
+  </defs>
+  <!-- EWC Crown-style geometric chalice -->
+  <polygon points="10,12 17,19 24,9 31,19 38,12 34,36 24,42 14,36" fill="url(#ewc-g)" stroke="#fff0bf" stroke-width="1.1"/>
+  <polygon points="17,22 24,16 31,22 28,34 24,37 20,34" fill="#231c12" opacity="0.45"/>
+  <rect x="20" y="42" width="8" height="8" fill="url(#ewc-g)"/>
+  <path d="M12 50 L36 50 L38 59 L10 59 Z" fill="#1c1812" stroke="#e5b84c" stroke-width="1.2"/>
+  <rect x="16" y="54" width="16" height="1.8" fill="#ffe799" opacity="0.8"/>
+</svg>

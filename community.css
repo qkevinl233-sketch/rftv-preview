@@ -1,0 +1,29 @@
+#account,#member button,#discussion button{font:inherit;font-weight:600;cursor:pointer;border:1px solid var(--line);color:var(--link);background:var(--heading);padding:7px 13px;white-space:nowrap}
+#account{max-width:90px;overflow:hidden;text-overflow:ellipsis;flex-shrink:0;font-size:13px}
+#discussion [hidden],#account[hidden],#publisher[hidden]{display:none!important}
+#member{margin:auto;width:min(430px,94vw);padding:24px;color:var(--text);background:var(--panel);border:1px solid var(--line);max-height:90dvh}
+#member::backdrop{background:rgba(6,12,21,.66)}
+#member header{font-size:17px;margin-bottom:18px}
+#member header button{font-size:13px}
+#member hr{border:none;border-top:1px solid var(--line);margin:18px 0}
+.c-row{display:flex;align-items:center;justify-content:space-between;gap:9px;flex-wrap:wrap}
+.c-progress{background:var(--heading);padding:12px}
+.c-progress progress{accent-color:#997745;width:100%;height:7px;margin:12px 0}
+#discussion{margin:18px 0;padding:20px;min-width:0;overflow-wrap:anywhere}
+#discussion h2{margin:0;font-size:18px;color:var(--text)}
+:is(#discussion,#member) form{display:grid;gap:12px;margin:15px 0}
+:is(#discussion,#member) :is(input:not([type=checkbox],[type=radio]),textarea){display:block;font:inherit;width:100%;background:var(--panel);color:var(--text);border:1px solid var(--line);padding:10px;margin-top:5px;resize:vertical}
+:is(#discussion,#member) button.c-primary,.c-scores input:checked+span{background:var(--link);color:var(--panel);border-color:var(--link)}
+:is(#discussion,#member) button:hover{filter:brightness(.9)}
+:is(#discussion,#member) small{color:var(--muted);font-size:12px;font-weight:400}
+:is(#discussion,#member) [role=status]{color:var(--red)}
+.c-list article{border-top:1px solid var(--line);padding:13px 0}
+.c-list p{margin:8px 0 0;white-space:pre-wrap}
+#discussion strong,.c-list b small{color:var(--link)}
+.c-scores{display:grid;grid-template-columns:repeat(10,1fr);gap:4px;max-width:460px}
+.c-scores label{position:relative;cursor:pointer}
+.c-scores input{position:absolute;opacity:0;width:100%;height:100%;margin:0;cursor:pointer}
+.c-scores span{display:block;text-align:center;line-height:34px;border:1px solid var(--line);font-weight:600}
+.c-scores label:hover span,.c-scores input:focus-visible+span{outline:2px solid var(--link)}
+@media(max-width:1100px){.site-header .nav-shell{gap:12px}.site-header .nav-shell nav{gap:15px}#account{max-width:62px;padding:6px 8px}}
+@media(max-width:600px){.site-header .site-actions .quick-search{width:clamp(72px,calc(100vw - 268px),165px);flex-basis:auto}.site-header #account{font-size:12px}#discussion{padding:12px}.c-scores{gap:2px}.site-header .site-actions{gap:5px}.site-header #account{max-width:49px;padding:6px 4px}}

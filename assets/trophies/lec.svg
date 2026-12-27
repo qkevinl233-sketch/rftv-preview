@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 64" width="48" height="64">
+  <defs>
+    <linearGradient id="lec-b" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#f6dec0"/>
+      <stop offset="45%" stop-color="#cfa06b"/>
+      <stop offset="85%" stop-color="#8a5f37"/>
+      <stop offset="100%" stop-color="#4e351e"/>
+    </linearGradient>
+  </defs>
+  <!-- LEC sculptural shield-crown -->
+  <path d="M12 11 L24 7 L36 11 L33 34 L24 44 L15 34 Z" fill="url(#lec-b)" stroke="#f5dfbe" stroke-width="1.2"/>
+  <path d="M18 16 L24 13 L30 16 L28 31 L24 36 L20 31 Z" fill="#1b1f27" stroke="#e3bc8c" stroke-width="1"/>
+  <polygon points="24,18 27,25 24,31 21,25" fill="#e5be70"/>
+  <!-- Base -->
+  <rect x="20" y="44" width="8" height="6" fill="url(#lec-b)"/>
+  <path d="M13 50 L35 50 L37 59 L11 59 Z" fill="#1b1d22" stroke="#cfa06b" stroke-width="1.2"/>
+</svg>
