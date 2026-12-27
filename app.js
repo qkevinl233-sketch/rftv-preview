@@ -518,7 +518,7 @@ document.addEventListener("click", async event => {
   const groupButton = event.target.closest("[data-group]");
   if (groupButton) { updateQuery({ group: groupButton.dataset.group }); return; }
   if (event.target.closest("[data-reset-filters]")) { navigate(sitePath(location.pathname), { replace: true }); return; }
-  if (event.target.closest("[data-retry]")) { load(); return; }
+  if (event.target.closest("[data-retry]")) { location.reload(); return; }
   const anchor = event.target.closest("a[href]");
   if (!anchor || anchor.target === "_blank" || anchor.hasAttribute("download")) return;
   const url = new URL(anchor.href, location.origin);
@@ -544,13 +544,29 @@ window.addEventListener("popstate", () => navigate(currentUrl(), { restore: true
 window.addEventListener("pagehide", saveScroll);
 history.scrollRestoration = "manual";
 
+async function fetchCatalog() {
+  for (let i=0; i<2; i++) {
+    const controller=new AbortController();
+    const timer=setTimeout(()=>controller.abort(),20000);
+    try {
+      const response=await fetch("/rftv-preview/catalog.json?v=76142188758d5fbd",{signal:controller.signal,cache:i?"reload":"default"});
+      if (!response.ok) throw new Error("Catalog HTTP "+response.status);
+      return await response.json();
+    } catch(error) {
+      if(i) throw error;
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+}
+
 async function load() {
   const attempt = ++requestNumber;
   main.innerHTML = '<div class="loading" role="status">正在载入赛事档案…</div>';
+  let received=false;
   try {
-    const response = await fetch("/rftv-preview/catalog.json", { signal: AbortSignal.timeout(12000) });
-    if (!response.ok) throw new Error("API unavailable");
-    const data = await response.json();
+    const data=await fetchCatalog();
+    received=true;
     if (attempt !== requestNumber) return;
     catalog = data;
     const today=dateParts(Date.now()).date;
@@ -569,9 +585,12 @@ async function load() {
       if (location.hash) document.getElementById(location.hash.slice(1))?.scrollIntoView({ behavior: "instant" });
       else window.scrollTo({ top: Number(storageGet(`scroll:${currentUrl()}`) || 0), behavior: "instant" });
     });
-  } catch {
+  } catch (error) {
     if (attempt !== requestNumber) return;
-    main.innerHTML = '<section class="panel error-panel"><h1>赛事记录暂时加载失败</h1><p>请检查网络连接后重试。</p><button class="primary-button" data-retry>重新加载</button></section>';
+    console.error(received?"赛事页面渲染失败":"赛事数据下载失败",error);
+    const title=received?"赛事页面未能显示":"赛事数据下载失败";
+    const hint=received?"请重新加载页面以获取最新版本。":"请检查网络连接后重试。";
+    main.innerHTML = `<section class="panel error-panel"><h1>${title}</h1><p>${hint}</p><button class="primary-button" data-retry>重新加载</button></section>`;
   }
 }
 
