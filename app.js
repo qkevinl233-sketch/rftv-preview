@@ -201,45 +201,109 @@ function fearlessHtml(match, game) {
 function lineupHtml(game) {
   if (!game.lineups || !Object.keys(game.lineups).length) return "";
   const roles = { top: "上单", jungle: "打野", mid: "中单", bot: "下路", support: "辅助" };
-  return `<div class="lineup"><h3>最终上场阵容</h3><div class="lineup-grid">${[game.blue, game.red].filter(Boolean).map(teamId => `<div class="lineup-team"><strong class="small">${escapeHtml(teams[teamId].short)}</strong>${Object.keys(roles).map(role => {
-    const member = game.lineups[teamId]?.find(item => item.role === role);
-    return member ? `<div class="lineup-member"><span class="muted">${roles[role]}</span>${championAvatar(member.champion, true)}<span>${escapeHtml(member.player || catalog.champions[member.champion]?.name || "")}</span></div>` : "";
-  }).join("")}</div>`).join("")}</div></div>`;
+  const renderTeam = (teamId, side) => {
+    const cards = Object.keys(roles).map(role => {
+      const member = game.lineups[teamId]?.find(item => item.role === role);
+      if (!member) return `<div class="lineup-card empty"><span class="lc-top">${roles[role]}</span></div>`;
+      const hero = catalog.champions[member.champion];
+      const champName = hero?.name || member.champion || "";
+      const art = hero?.portrait || hero?.image || "";
+      const playerName = member.player || "";
+      const pid = member.profileId || catalog.rosters?.current?.[playerName.toLowerCase()];
+      const tag = pid ? "a" : "div";
+      const hrefAttr = pid ? ` href="/players/${encodeURIComponent(pid)}"` : "";
+      return `<${tag}${hrefAttr} class="lineup-card ${side}" title="${escapeHtml(`${roles[role]} · ${playerName} (${champName})`)}">
+        <span class="lc-top">${roles[role]}</span>
+        ${art ? `<img src="${escapeHtml(art)}" alt="${escapeHtml(champName)}" decoding="sync" data-remove-broken>` : ""}
+        <div class="lc-bot">
+          <strong class="lc-player">${escapeHtml(playerName || champName)}</strong>
+          ${playerName && champName ? `<span class="lc-champ">${escapeHtml(champName)}</span>` : ""}
+        </div>
+      </${tag}>`;
+    }).join("");
+    return `<div class="lineup-side ${side}">
+      <div class="lineup-side-head">${emblem(teamId)}<strong>${escapeHtml(teams[teamId].short)}</strong><span class="muted">${side === "blue" ? "蓝方" : "红方"}</span></div>
+      <div class="lineup-cards">${cards}</div>
+    </div>`;
+  };
+  return `<div class="lineup-showcase">
+    ${game.blue ? renderTeam(game.blue, "blue") : ""}
+    <div class="lineup-vs" aria-hidden="true">VS</div>
+    ${game.red ? renderTeam(game.red, "red") : ""}
+  </div>`;
+}
+
+function teamRegion(teamId) {
+  const fromRank = catalog.rankings?.find(r => r.team === teamId)?.league;
+  if (fromRank) return fromRank;
+  const fallback = { gen:"LCK", t1:"LCK", hle:"LCK", dk:"LCK", kt:"LCK", blg:"LPL", tes:"LPL", al:"LPL", ig:"LPL", wbg:"LPL", g2:"LEC", fnc:"LEC", kc:"LEC", mkoi:"LEC", vit:"LEC", gx:"LEC", fly:"LCS", tl:"LCS", c9:"LCS", lyon:"LCS", cfo:"LCP", tsw:"LCP" };
+  return teams[teamId]?.league || fallback[teamId] || "";
 }
 
 function horizontalDraft(game) {
   const actions = game.actions || [];
   if (!actions.length || !game.blue || !game.red) return "";
-  const side = (teamId, color) => {
-    const picks = actions.filter(action => action.team === teamId && action.kind === "pick");
-    const bans = actions.filter(action => action.team === teamId && action.kind === "ban");
-    const cards = Array.from({ length: 5 }, (_, index) => {
-      const action = picks[index];
-      if (!action) return `<div class="draft-pick-slot vacant"><span class="slot-order">选用 ${index + 1}</span><span class="vacant-hero">?</span><span class="slot-name">待确认</span></div>`;
-      const champion = catalog.champions[action.champion];
-      const art = champion?.portrait || champion?.image;
-      return `<div class="draft-pick-slot" title="第 ${action.sequence} 步 · ${escapeHtml(teams[teamId].short)} 选用 ${escapeHtml(champion?.name || action.champion)}"><span class="slot-order">${String(action.sequence).padStart(2, "0")} · 第 ${index + 1} 手</span>${art ? `<img class="pick-portrait" src="${escapeHtml(art)}" alt="" loading="lazy" data-remove-broken>` : ""}<span class="slot-name">${escapeHtml(champion?.name || action.champion)}</span></div>`;
-    }).join("");
-    const banSlots = Array.from({ length: 5 }, (_, index) => {
-      const action = bans[index];
-      if (!action) return '<span class="board-ban vacant" aria-label="禁用待确认">?</span>';
-      const champion = catalog.champions[action.champion];
-      return `<span class="board-ban" title="第 ${action.sequence} 步 · 禁用 ${escapeHtml(champion?.name || action.champion)}">${championAvatar(action.champion, true)}<span>${String(action.sequence).padStart(2, "0")}</span></span>`;
-    }).join("");
-    return `<section class="draft-board-side ${color}" aria-label="${escapeHtml(teams[teamId].short)} ${color === "blue" ? "蓝方" : "红方"}禁选"><div class="board-side-heading"><strong>${escapeHtml(teams[teamId].short)}</strong><span>${color === "blue" ? "蓝方" : "红方"}${game.first_pick === teamId ? " · 先手" : " · 后手"}</span></div><div class="draft-picks">${cards}</div><div class="board-bans"><span class="board-bans-label">禁用</span>${banSlots}</div></section>`;
+
+  const renderBanGroup = (teamId, color, phase, count, showHead) => {
+    const list = actions.filter(a => a.team === teamId && a.phase === phase && a.kind === "ban").sort((a, b) => a.sequence - b.sequence);
+    const slot = a => {
+      if (!a) return `<div class="lol-ban-slot"></div>`;
+      const c = catalog.champions[a.champion];
+      const name = c?.name || a.champion;
+      return `<div class="lol-ban-slot" title="第 ${a.sequence} 步 · 禁用 ${escapeHtml(name)}"><span class="seq-mini">${String(a.sequence).padStart(2, "0")}</span>${c?.image ? `<img src="${escapeHtml(c.image)}" alt="${escapeHtml(name)}" decoding="sync">` : ""}</div>`;
+    };
+    const head = showHead
+      ? `<div class="lol-ban-label">${emblem(teamId)} ${escapeHtml(teams[teamId].short)} · ${color === "blue" ? "蓝方" : "红方"}${game.first_pick === teamId ? "（先手）" : ""}</div>`
+      : "";
+    return `<div class="lol-ban-side ${color}">${head}<div class="lol-ban-row">${Array.from({ length: count }, (_, i) => slot(list[i])).join("")}</div></div>`;
   };
-  const flow = Object.entries(phases).map(([phase, label]) => {
-    const steps = actions.filter(action => action.phase === phase);
-    if (!steps.length) return "";
-    return `<section class="draft-flow-phase"><h3>${label}</h3><div class="draft-flow-steps">${steps.map(action => `<div class="flow-step ${action.side} ${action.kind}"><span class="flow-step-meta"><b>${String(action.sequence).padStart(2, "0")}</b> ${escapeHtml(teams[action.team].short)}</span><span class="flow-champion">${championAvatar(action.champion, true)}<span>${escapeHtml(catalog.champions[action.champion]?.name || action.champion)}</span></span><span class="flow-kind">${action.kind === "ban" ? "⊘ 禁用" : "+ 选用"}${action.order_group ? " · 同轮双选" : ""}</span></div>`).join("")}</div></section>`;
-  }).join("");
-  return `<div class="desktop-draft"><div class="draft-board">${side(game.blue, "blue")}<span class="draft-board-vs" aria-hidden="true">VS</span>${side(game.red, "red")}</div><div class="draft-flow"><p class="draft-flow-title">BP 操作顺序</p>${flow}</div></div>`;
+
+  const renderPickGroup = (teamId, color, phase, count) => {
+    const list = actions.filter(a => a.team === teamId && a.phase === phase && a.kind === "pick").sort((a, b) => a.sequence - b.sequence);
+    const card = a => {
+      if (!a) return `<div class="lol-pick-card ${color}"><div class="lol-pick-info"><small>待确认</small></div></div>`;
+      const c = catalog.champions[a.champion];
+      const name = c?.name || a.champion;
+      const art = c?.portrait || c?.image;
+      return `<div class="lol-pick-card ${color}" title="第 ${a.sequence} 步 · ${escapeHtml(teams[teamId].short)} 选用 ${escapeHtml(name)}">
+        <div class="lol-pick-art"><span class="seq-mini">${String(a.sequence).padStart(2, "0")}</span>${art ? `<img src="${escapeHtml(art)}" alt="${escapeHtml(name)}" decoding="sync">` : ""}</div>
+        <div class="lol-pick-info"><strong>${escapeHtml(name)}</strong></div>
+      </div>`;
+    };
+    return `<div class="lol-pick-col">${Array.from({ length: count }, (_, i) => card(list[i])).join("")}</div>`;
+  };
+
+  return `<div class="desktop-draft"><div class="lol-draft compact">
+    <div class="lol-draft-top">
+      <span class="lol-patch-tag">${game.patch ? "v" + escapeHtml(game.patch) : "BP"}</span>
+    </div>
+    <div class="lol-phase-block">
+      <div class="lol-ban-header compact">
+        ${renderBanGroup(game.blue, "blue", "ban1", 3, true)}
+        ${renderBanGroup(game.red, "red", "ban1", 3, true)}
+      </div>
+      <div class="lol-pick-grid compact">
+        ${renderPickGroup(game.blue, "blue", "pick1", 3)}
+        ${renderPickGroup(game.red, "red", "pick1", 3)}
+      </div>
+    </div>
+    <div class="lol-slim-sep" aria-hidden="true"></div>
+    <div class="lol-phase-block">
+      <div class="lol-ban-header compact phase2">
+        ${renderBanGroup(game.blue, "blue", "ban2", 2, false)}
+        ${renderBanGroup(game.red, "red", "ban2", 2, false)}
+      </div>
+      <div class="lol-pick-grid compact">
+        ${renderPickGroup(game.blue, "blue", "pick2", 2)}
+        ${renderPickGroup(game.red, "red", "pick2", 2)}
+      </div>
+    </div>
+  </div></div>`;
 }
 
 function draftHtml(match, game) {
   if (!game) return panel("逐局 BP", emptyState("BP 待公布", "本场尚未有可展示的逐局记录。"));
   const actions = game.actions || [];
-  const context = game.blue && game.red ? `<div class="draft-context"><span class="side-name blue">${emblem(game.blue)}${escapeHtml(teams[game.blue].short)} <span class="pill blue">蓝方</span></span><span class="first-pick">${game.first_pick ? `先手 ${escapeHtml(teams[game.first_pick].short)}` : "先手待确认"}${game.patch ? ` · ${escapeHtml(game.patch)}` : ""}</span><span class="side-name red">${escapeHtml(teams[game.red].short)}${emblem(game.red)}<span class="pill red">红方</span></span></div>` : '<div class="status-explanation">本局选边与先手记录待补充</div>';
   let body = "";
   if (actions.length) {
     body = Object.entries(phases).map(([phase, label]) => {
@@ -249,30 +313,110 @@ function draftHtml(match, game) {
   } else {
     body = emptyState(game.draft_status === "pending" ? "BP 待公布" : "BP 顺序暂缺", "已收录的回放可以在上方打开。");
   }
-  return `<section id="draft" class="panel draft-panel"><div class="panel-heading"><h2>第 ${game.number} 局 BP ${demoPill(match)}</h2><a href="#overview" data-overview>回到比赛概览</a></div>
-    <div class="draft-toolbar"><div class="segmented" aria-label="选择 BP 局次">${match.games.map(item => `<button data-game="${item.number}" aria-pressed="${item.number === game.number}">第 ${item.number} 局</button>`).join("")}</div><button class="text-button" data-share>复制本局 BP 链接</button></div>
-    ${context}${fearlessHtml(match, game)}${game.draft_status === "partial" ? '<p class="draft-missing">BP 记录不完整 · 下方仅展示已确认的动作，序号保留原顺序。</p>' : ""}${horizontalDraft(game)}<div class="mobile-draft-timeline">${body}</div>${game.lineups ? `<details class="roster-fold"><summary>最终阵容</summary>${lineupHtml(game)}</details>` : ""}
-    </section>`;
+  return `<details ${location.hash==="#draft"?"open":""} id="draft" class="panel draft-panel bp-collapsible">
+    <summary class="panel-heading bp-summary">
+      <h2><span class="section-mark" aria-hidden="true"></span>第 ${game.number} 局 BP ${demoPill(match)}</h2>
+      <span class="bp-summary-right">${game.patch ? `<span class="bp-sum-ver">v${escapeHtml(game.patch)}</span>` : ""}<span class="bp-toggle-hint">点击展开 / 收起 ▾</span></span>
+    </summary>
+    <div class="bp-body">
+      ${fearlessHtml(match, game)}
+      ${game.draft_status === "partial" ? '<p class="draft-missing">BP 记录不完整 · 下方仅展示已确认的动作，序号保留原顺序。</p>' : ""}
+      ${horizontalDraft(game)}
+      <div class="mobile-draft-timeline">${body}</div>
+      <div class="bp-foot-actions"><button class="text-button" data-share>复制本局 BP 链接</button></div>
+    </div>
+  </details>`;
 }
-
 
 function matchPage(matchId) {
   const match = catalog.matches.find(item => item.id === matchId);
   if (!match) return notFound();
   const query = new URLSearchParams(location.search);
   const game = match.games.find(item => item.number === Number(query.get("game"))) || match.games[0];
+  const statsScope = query.get("stats") || "all";
   const source = history.state?.from;
   const returnUrl = source?.url || eventLink(match);
   const returnLabel = source ? source.url.startsWith("/results") ? "返回赛果" : source.url.startsWith("/events") ? "返回赛事" : source.url.startsWith("/teams/") ? "返回战队" : source.url.startsWith("/players/") ? "返回选手" : source.url.startsWith("/news/") ? "返回资讯" : source.url.startsWith("/matches/") ? "返回上场比赛" : source.url.startsWith("/matches") ? "返回赛程" : "返回首页" : "查看赛事";
   document.title = `${match.teams.map(id => teams[id].short).join(" vs ")} · 峡谷赛程`;
   const related = sortMatches(catalog.matches.filter(item => item.event_id === match.event_id && item.stage === match.stage && item.id !== match.id)).slice(0, 6);
-  const teamBlock = teamId => `<a class="series-team" href="/teams/${encodeURIComponent(teamId)}" aria-label="查看 ${escapeHtml(teams[teamId].name)} 战队">${emblem(teamId)}<strong>${escapeHtml(teams[teamId].short)}</strong><small>${escapeHtml(teams[teamId].name)}</small></a>`;
+  const reg0 = teamRegion(match.teams[0]), reg1 = teamRegion(match.teams[1]);
+  const teamBlock = (teamId, reg, side) => {
+    const logo = ["LCK","LPL","LEC","LCS","LCP"].includes(reg) ? `<img class="league-fade ${side}" src="/rftv-preview/assets/leagues/${reg.toLowerCase()}.png" alt="">` : "";
+    return `${logo}<a class="series-team" href="/teams/${encodeURIComponent(teamId)}">${emblem(teamId)}<strong>${escapeHtml(teams[teamId].short)}</strong><small>${escapeHtml(teams[teamId].name)}</small></a>`;
+  };
   let center = `<div class="series-score">${escapeHtml(dateParts(match.start).time)}</div>`;
   if (match.score && ["finished", "live"].includes(match.status)) center = `<div class="series-score">${match.score[0]}<span class="colon">:</span>${match.score[1]}</div>`;
-  const gameCards = gameIndex(match,game);
+
+  // 1. Non-interactive Compact Overview Cards (Left)
+  const [t0, t1] = match.teams;
+  const overviewCards = match.games.length ? match.games.map(g => {
+    const k0 = g.kills ? g.kills[t0] : "—";
+    const k1 = g.kills ? g.kills[t1] : "—";
+    const w0 = g.winner === t0 ? "win" : g.winner ? "loss" : "";
+    const w1 = g.winner === t1 ? "win" : g.winner ? "loss" : "";
+    const s0 = g.blue === t0 ? '<span class="ov-side blue">蓝</span>' : g.red === t0 ? '<span class="ov-side red">红</span>' : "";
+    const s1 = g.blue === t1 ? '<span class="ov-side blue">蓝</span>' : g.red === t1 ? '<span class="ov-side red">红</span>' : "";
+    return `<div class="ov-game-card">
+      <div class="ov-banner"><span>第 ${g.number} 局</span></div>
+      <div class="ov-body compact">
+        <div class="ov-team left">
+          ${emblem(t0)}
+          <span class="ov-name">${escapeHtml(teams[t0].short)}${s0}</span>
+        </div>
+        <div class="ov-mid">
+          <div class="ov-score-line"><b class="ov-score ${w0}">${k0}</b><span class="ov-colon">:</span><b class="ov-score ${w1}">${k1}</b></div>
+          ${g.duration ? `<div class="ov-dur-muted" aria-label="对局时长">${escapeHtml(g.duration)}</div>` : ""}
+        </div>
+        <div class="ov-team right">
+          <span class="ov-name">${s1}${escapeHtml(teams[t1].short)}</span>
+          ${emblem(t1)}
+        </div>
+      </div>
+    </div>`;
+  }).join("") : '<div class="hltv-info-box muted small">比赛开始后将在这里展示各局概览。</div>';
+
+  // 2. Information + Rewatch Column (Right)
+  const infoCol = `<div class="hltv-right-col">
+    <div class="hltv-block">
+      <h3 class="hltv-sec-title">信息</h3>
+      <div class="hltv-info-box">
+        <div class="mi-title">${escapeHtml(events[match.event_id].name)}</div>
+        <div class="mi-meta">
+          <span class="sq-tag">BO${match.best_of}</span>
+          <span class="sq-tag">${escapeHtml(match.round || stages[match.stage])}</span>
+          ${match.fearless ? `<span class="sq-tag">无畏征召</span>` : ""}
+        </div>
+        <div class="mi-row"><span>开赛时间</span><b>${dateParts(match.start).long}</b></div>
+        <div class="mi-row"><span>状态</span><b>${statuses[match.status]}</b></div>
+        ${game?.patch ? `<div class="mi-row"><span>游戏版本</span><b>v${escapeHtml(game.patch)}</b></div>` : ""}
+      </div>
+    </div>
+    ${vodHtml(match, game)}
+  </div>`;
+
+  // 3. Dedicated Game Switcher Bar for BP & Final Lineup
+  const bpGameBar = match.games.length ? `<div class="bp-game-bar" role="tablist" aria-label="选择小局查看 BP 与阵容">
+    <span class="bp-game-bar-label">切换局次</span>
+    <div class="bp-game-btns">${match.games.map(g => `<button type="button" class="bp-game-btn ${g.number === game?.number ? "active" : ""}" data-bp-game="${g.number}" aria-pressed="${g.number === game?.number}">第 ${g.number} 局</button>`).join("")}</div>
+  </div>` : "";
+
+  const lineupPanel = game?.lineups ? panel(`第 ${game.number} 局最终阵容`, lineupHtml(game)) : "";
   main.innerHTML = `<div class="back-row"><a class="back-link" href="${escapeHtml(returnUrl)}" ${source ? "data-return" : ""}>${returnLabel}</a><span class="breadcrumbs"><a href="/events/${escapeHtml(match.event_id)}">${escapeHtml(events[match.event_id].short)}</a> / ${escapeHtml(match.round || stages[match.stage])}</span></div>
-    <div class="page-grid"><div class="content-stack"><section id="overview" class="panel"><div class="series-header"><a class="series-event" href="${eventLink(match)}">${escapeHtml(events[match.event_id].name)} · ${escapeHtml(match.round || stages[match.stage])}</a><div class="series-versus">${teamBlock(match.teams[0])}<div>${center}<p class="series-state">${statuses[match.status]} · Bo${match.best_of}</p></div>${teamBlock(match.teams[1])}</div><p class="series-date">${dateParts(match.start).long} · 北京时间 ${match.demo ? " · 演示数据" : ""}</p></div><div class="series-round">${escapeHtml(match.round || stages[match.stage])} · ${game?.kills ? "各局击杀比（时长）" : match.fearless ? "无畏征召" : "职业赛事"}</div>${gameCards ? `<div class="game-index">${gameCards}</div>` : '<div class="status-explanation">比赛开始后将在这里展示实际进行的各局。</div>'}</section>
-    ${matchStats(match, game)}${vodHtml(match, game)}${draftHtml(match, game)}
+    <div class="page-grid"><div class="content-stack">
+      <section id="overview" class="panel">
+        <div class="series-header"><div class="series-versus">${teamBlock(match.teams[0], reg0, "left")}<div>${center}<p class="series-state">${statuses[match.status]} · Bo${match.best_of}</p></div>${teamBlock(match.teams[1], reg1, "right")}</div></div>
+      </section>
+      <div class="match-hltv-grid">
+        <div class="hltv-left-col">
+          <h3 class="hltv-sec-title">概览</h3>
+          <div class="ov-game-list">${overviewCards}</div>
+        </div>
+        ${infoCol}
+      </div>
+      ${bpGameBar}
+      ${draftHtml(match, game)}
+      ${lineupPanel}
+      ${matchStats(match, statsScope)}
     </div><aside class="sidebar">${panel("同阶段比赛", related.length ? `<div class="side-list">${related.map(item => `<a class="side-item" href="/matches/${escapeHtml(item.id)}">${item.teams.map(id => escapeHtml(teams[id].short)).join(" vs ")}<small>${escapeHtml(item.round || stages[item.stage])} · ${dateParts(item.start).monthDay} ${item.score ? item.score.join(" : ") : statuses[item.status]}</small></a>`).join("")}</div>` : emptyState("暂无其他比赛"))}
 ${spotlight()}</aside></div>`;
 }
@@ -297,6 +441,7 @@ function render() {
   else if (path === "/players" || path.startsWith("/players/")) playersPage(path.slice(9));
   else if (path === "/matches") listPage(true);
   else if (path === "/results") listPage(false);
+  else if (path === "/games" || path.startsWith("/games/")) gamesPage(path.slice(7));
   else if (path === "/live") livePage();
   else if (path === "/teams") teamsPage();
   else if (path.startsWith("/teams/") && teams[path.slice(7)]?.event_id===lgc.event_id) legendTeamPage(teams[path.slice(7)]);
@@ -379,7 +524,7 @@ document.addEventListener("click", async event => {
   const url = new URL(anchor.href, location.origin);
   if (url.origin !== location.origin) return;
   url.pathname = sitePath(url.pathname);
-  if (!/^\/(?:(?:matches|players|teams|news|events|live|results)(?:\/|$)|$)/.test(url.pathname)) return;
+  if (!/^\/(?:(?:matches|players|teams|news|events|live|games|results)(?:\/|$)|$)/.test(url.pathname)) return;
   event.preventDefault();
   if (anchor.hasAttribute("data-return") && history.state?.from) {
     saveScroll();

@@ -26,6 +26,9 @@
   <link rel="stylesheet" href="/rftv-preview/community.css">
   
   <link rel="stylesheet" href="/rftv-preview/portal.css">
+  <link rel="stylesheet" href="/rftv-preview/match.css">
+  <link rel="stylesheet" href="/rftv-preview/games.css">
+  <script defer src="/rftv-preview/games.js"></script>
   <script defer src="/rftv-preview/app.js"></script>
 </head>
 <body>
@@ -38,11 +41,11 @@
         <details class="mini-games">
           <summary title="小游戏" aria-label="小游戏"><svg width="23" height="23" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 5.5h10c2.3 0 3.6 2.1 4.1 5l1 5.3c.5 3-2.2 4.4-4.2 2.3L15 15H9l-2.9 3.1c-2 2.1-4.7.7-4.2-2.3l1-5.3C3.4 7.6 4.7 5.5 7 5.5Z"/><path d="M5.5 10.5h4m-2-2v4"/><circle cx="15.5" cy="11.5" r="1.05" stroke="none" fill="currentColor"/><circle cx="18" cy="9" r="1.05" stroke="none" fill="currentColor"/></svg></summary>
           <div class="games-menu">
-            <strong>小游戏</strong>
+            <strong><a href="/rftv-preview/games">小游戏</a></strong>
             <ul>
-              <li><span>预算组队挑战赛</span><small>筹备中</small></li>
-              <li><span>猜选手</span><small>筹备中</small></li>
-              <li><span>模拟 BP</span><small>筹备中</small></li>
+              <li><a href="/rftv-preview/games/guess">猜选手</a></li>
+              <li><a href="/rftv-preview/games/bp">模拟 BP</a></li>
+              <li aria-disabled="true">预算组队（筹备中）</li>
             </ul>
           </div>
         </details>

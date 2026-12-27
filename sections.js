@@ -107,24 +107,135 @@ document.addEventListener("click",e=>{
 });
 
 
-function gameIndex(m,game) {
-  return m.games.map(g=>{
-    const selected=g.number===game?.number;
-    const score=g.kills?m.teams.map(t=>`<b class="${t===g.winner?"winner":""}">${g.kills[t]}</b>`).join(" : "):"—";
-    return `<div class="game-card ${selected?"selected":""}"><button data-stats="${g.number}" aria-pressed="${selected}" aria-label="查看第 ${g.number} 局数据"><strong>第 ${g.number} 局</strong><div class="kill-score">${score}${g.duration?` <span>(${escapeHtml(g.duration)})</span>`:""}</div><small>${g.winner?escapeHtml(teams[g.winner].short)+" 胜":"胜方待确认"}</small></button><a href="/matches/${escapeHtml(m.id)}?game=${g.number}#draft" data-game="${g.number}">查看 BP</a></div>`;
-  }).join("");
-}
+document.addEventListener("click",e=>{
+  const bp=e.target.closest("[data-bp-game]");
+  if(bp){
+    const open=document.getElementById("draft")?.open;
+    const query=new URLSearchParams(location.search);
+    query.set("game",bp.dataset.bpGame);
+    if(query.has("stats"))query.set("stats",bp.dataset.bpGame);
+    navigate(routeUrl(location.pathname,query),{replace:true,keepScroll:true});
+    if(open)document.getElementById("draft").open=true;
+  }
+  const tab=e.target.closest("[data-stats-scope]");
+  if(tab){
+    const m=catalog.matches.find(x=>x.id===tab.dataset.matchId);
+    const url=new URL(location.href);
+    url.searchParams.set("stats",tab.dataset.statsScope);
+    history.replaceState(history.state,"",url);
+    document.getElementById("stats").outerHTML=matchStats(m,tab.dataset.statsScope);
+  }
+});
 function profileLink(p) {
   const id=p.profileId||catalog.rosters?.current?.[p.player?.toLowerCase()];
   return id?`<a href="/players/${id}">${escapeHtml(p.player)}</a>`:escapeHtml(p.player);
 }
-function matchStats(m,g) {
-  if(!g?.kills)return "";
-  const side=t=>{
-    const blue=t===g.blue;
-    return `<div class="stat-team"><div class="stats-label ${blue?"blue":"red"}"><a class="match-club" href="/teams/${encodeURIComponent(t)}">${emblem(t)}<strong>${escapeHtml(teams[t].short)}</strong></a> ${blue?"蓝方":"红方"}<span>${g.kills[t]} 击杀</span>${t===g.winner?'<b>获胜</b>':""}</div>${g.lineups[t].map(p=>`<div class="stat-row">${championAvatar(p.champion,true)}<div class="stat-id"><strong>${profileLink(p)}</strong><small>${rolesCN[p.role]} · ${escapeHtml(catalog.champions[p.champion]?.name)}</small></div><div class="kda">${p.kda.map(n=>`<b>${n}</b>`).join("<i>/</i>")}</div><div class="gear">${p.items.map(i=>i&&catalog.items[i]?`<button type="button" data-item="${i}" aria-label="${escapeHtml(catalog.items[i])}" title="${escapeHtml(catalog.items[i])}"><img src="/rftv-preview/assets/items/${i}.png" alt="${escapeHtml(catalog.items[i])}" loading="lazy"></button>`:`<span class="gear-empty" aria-hidden="true"></span>`).join("")}</div></div>`).join("")}</div>`;
+const TRINKET_IDS = new Set([3340, 3363, 3364, 3513]);
+function splitPlayerItems(items) {
+  const utility = [];
+  const main = [];
+  for (const raw of (items || [])) {
+    const id = Number(raw);
+    if (!id || !catalog.items[id]) continue;
+    const name = String(catalog.items[id] || "");
+    const isTrinket = TRINKET_IDS.has(id);
+    const isQuest = name.includes("任务") || (id >= 1200 && id <= 1299);
+    if (isTrinket || isQuest) utility.push(id);
+    else main.push(id);
+  }
+  return { utility, main };
+}
+function renderItemButtons(ids, cls) {
+  if (!ids || !ids.length) return "";
+  return `<div class="${cls}">${ids.map(id => `<button type="button" class="hg-slot" data-item="${id}" aria-label="${escapeHtml(catalog.items[id])}" title="${escapeHtml(catalog.items[id])}"><img src="/rftv-preview/assets/items/${id}.png" alt="${escapeHtml(catalog.items[id])}" loading="lazy"></button>`).join("")}</div>`;
+}
+function matchStats(m,scope="all") {
+  const played=m.games.filter(g=>g.kills&&g.lineups);
+  if(!played.length)return "";
+  const isAll=scope==="all"||!played.some(g=>String(g.number)===String(scope));
+  const activeGame=isAll?null:played.find(g=>String(g.number)===String(scope));
+
+  const tabs=`<div class="stats-tabs" role="tablist">
+    <button type="button" class="st-tab ${isAll?"active":""}" data-stats-scope="all" data-match-id="${escapeHtml(m.id)}">全部（${played.length}局汇总）</button>
+    ${played.map(g=>`<button type="button" class="st-tab ${!isAll&&activeGame?.number===g.number?"active":""}" data-stats-scope="${g.number}" data-match-id="${escapeHtml(m.id)}">第 ${g.number} 局</button>`).join("")}
+  </div>`;
+
+  const roleOrder=["top","jungle","mid","bot","support"];
+  const buildTeamTable=teamId=>{
+    let rows=[];
+    let sideBadge="";
+    let winBadge="";
+    if(isAll){
+      const map=new Map();
+      for(const g of played){
+        for(const p of (g.lineups[teamId]||[])){
+          const key=p.profileId||(p.player||p.role).toLowerCase();
+          if(!map.has(key))map.set(key,{profileId:p.profileId,player:p.player,role:p.role,champion:null,k:0,d:0,a:0,items:null});
+          const rec=map.get(key);
+          rec.k+=Number(p.kda?.[0]||0);
+          rec.d+=Number(p.kda?.[1]||0);
+          rec.a+=Number(p.kda?.[2]||0);
+        }
+      }
+      rows=[...map.values()].sort((a,b)=>roleOrder.indexOf(a.role)-roleOrder.indexOf(b.role));
+    }else{
+      const g=activeGame;
+      const isBlue=teamId===g.blue;
+      sideBadge=`<span class="st-side ${isBlue?"blue":"red"}">${isBlue?"蓝方":"红方"}</span>`;
+      if(teamId===g.winner)winBadge=`<span class="st-win">获胜</span>`;
+      rows=[...(g.lineups[teamId]||[])].sort((a,b)=>roleOrder.indexOf(a.role)-roleOrder.indexOf(b.role)).map(p=>({
+        profileId:p.profileId,player:p.player,role:p.role,champion:p.champion,k:p.kda?.[0]??0,d:p.kda?.[1]??0,a:p.kda?.[2]??0,items:p.items
+      }));
+    }
+    return `<table class="hltv-stats-table ${isAll?"mode-all":"mode-game"}">
+      <thead>
+        <tr>
+          <th class="col-player"><div class="st-team-head"><a class="match-club" href="/teams/${encodeURIComponent(teamId)}">${emblem(teamId)}<strong>${escapeHtml(teams[teamId].short)}</strong></a>${sideBadge}${winBadge}</div></th>
+          <th class="col-num">K-D-A</th>
+          <th class="col-num">补刀</th>
+          <th class="col-num">经济</th>
+          <th class="col-num">伤害</th>
+          <th class="col-num">视野</th>
+        </tr>
+      </thead>
+      <tbody>
+        ${rows.map(r=>{
+          const stats=(isAll?played:[activeGame]).filter(g=>g.lineups[teamId].some(p=>p.player===r.player))
+            .map(g=>g.advanced?.players.find(v=>v.player===r.player));
+          const totals=["cs","gold","damage","vision"].map(key=>{
+            const value=stats.length&&stats.every(p=>Number.isFinite(p?.[key]))?stats.reduce((sum,p)=>sum+p[key],0).toLocaleString():"—";
+            return `<td class="col-num">${value}</td>`;
+          }).join("");
+          if (isAll) {
+            return `<tr>
+              <td class="col-player"><strong class="st-player-name">${profileLink(r)}</strong></td>
+              <td class="col-num kda-cell">${r.k}-${r.d}-${r.a}</td>
+              ${totals}</tr>`;
+          }
+          const { utility, main } = splitPlayerItems(r.items);
+          return `<tr>
+            <td class="col-player">
+              <div class="st-player-row">
+                <div class="st-champ-wrap">${championAvatar(r.champion)}</div>
+                <div class="st-id-util">
+                  <strong class="st-player-name">${profileLink(r)}</strong>
+                  ${renderItemButtons(utility, "hltv-util-gear")}
+                </div>
+                ${renderItemButtons(main, "hltv-main-gear")}
+              </div>
+            </td>
+            <td class="col-num kda-cell">${r.k}-${r.d}-${r.a}</td>
+            ${totals}</tr>`;
+        }).join("")}
+      </tbody>
+    </table>`;
   };
-  return `<section id="stats" class="panel"><div class="panel-heading"><h2><span class="section-mark"></span>第 ${g.number} 局 · 当局出场阵容</h2><span class="muted">击杀 / 死亡 / 助攻 · 终局装备</span></div><div class="stats-grid">${m.teams.map(side).join("")}</div>${advancedStats(g)}</section>`;
+
+  return `<section id="stats" class="panel">
+    <div class="panel-heading"><h2><span class="section-mark"></span>比赛数据</h2><span class="muted">${isAll?"全场累计数据":`第 ${activeGame.number} 局 · 装备与 K-D-A`}</span></div>
+    ${tabs}
+    <div class="hltv-stats-stack">${m.teams.map(buildTeamTable).join("")}</div>${activeGame?advancedStats(activeGame):""}
+  </section>`;
 }
 document.addEventListener("click",e=>{
   const item=e.target.closest("[data-item]");
