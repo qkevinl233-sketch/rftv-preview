@@ -207,7 +207,7 @@ const RFTVLgcS4 = (() => {
             <div class="event-facts">
               <div><small>参赛队伍</small><strong>8 支</strong></div>
               <div><small>已核实正赛</small><strong>${official.length} 场</strong></div>
-              <div><small>胜率模型</small><strong>28 组全覆盖</strong></div>
+              <div><small>胜率模型</small><strong style="white-space:nowrap">28 组对位</strong></div>
             </div>
           </div>
           ${tabsHtml}

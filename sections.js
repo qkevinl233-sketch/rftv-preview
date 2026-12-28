@@ -451,7 +451,7 @@ document.addEventListener("click",e=>{
 });
 
 function loadPlayers(){
-  return directoryRequest??=fetch("/rftv-preview/players.json?v=bc20ab937ab2226f").then(r=>{if(!r.ok)throw Error();return r.json();}).then(initDirectory);
+  return directoryRequest??=fetch("/rftv-preview/players.json?v=685e05883a5b3460").then(r=>{if(!r.ok)throw Error();return r.json();}).then(initDirectory);
 }
 
 
