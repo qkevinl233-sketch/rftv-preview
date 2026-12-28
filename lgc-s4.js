@@ -112,7 +112,7 @@ const RFTVLgcS4 = (() => {
             ${standings.map((s, idx) => {
               const info = byId[s.id] || s;
               const [w, l] = s.official || [0, 0];
-              const [gw, gl] = s.game_record || [0, 0];
+              const [gw, gl] = s.games || [0, 0];
               const room = info.huya_room || s.huya_room;
               return `<tr>
                 <td class="num"><b class="${idx < 3 ? "top-rank" : "muted"}">${idx + 1}</b></td>
