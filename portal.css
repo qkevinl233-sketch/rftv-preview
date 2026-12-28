@@ -87,7 +87,7 @@ input,select,button,textarea{color:var(--text)}
 .mast-logo{display:flex;align-items:center;gap:10px;justify-content:center;padding:10px 0 4px;color:var(--text)}
 .mast-logo img{filter:brightness(.73) saturate(1.3)}
 [data-theme=dark] .mast-logo img{filter:none}
-.mast-logo b{font-size:36px;letter-spacing:-1.5px;font-weight:900}
+.mast-logo b{font-size:34px}
 .masthead>div{display:flex;border:1px solid var(--line);background:var(--panel);font-size:12px}
 .masthead>div a{padding:7px 9px;flex:1;text-align:center;color:var(--text);font-weight:600;white-space:nowrap}
 .masthead>div a:hover{color:var(--link);background:var(--hover)}
@@ -130,7 +130,7 @@ input,select,button,textarea{color:var(--text)}
 .lg-pair select{width:100%;padding:8px;margin-top:4px}
 .lg-model{padding:16px;text-align:center}.lg-model>div{display:flex;justify-content:space-between;font-size:16px}.lg-bar{height:8px;background:var(--red);margin:10px 0 20px}.lg-bar span{background:var(--blue)}
 @media(max-width:900px){.lg-grid,.lg-dates{grid-template-columns:1fr}.lg-match{grid-template-columns:1fr 42px 48px 42px 48px;padding:5px;gap:3px}.lg-banner .legend-cup{width:98px;top:25%;right:3%}.lg-pair{padding:10px}.lg-banner>div:last-child{padding:20px 14px}}
-body .masthead .mast-logo b{font-family:"Segoe UI",Arial,sans-serif!important;font-weight:800;letter-spacing:.015em;line-height:1}
+body .masthead .mast-logo b{font-family:"Segoe UI",Arial,sans-serif!important;font-weight:400;letter-spacing:.035em;line-height:1}
 .topic-links a,.lg-roster a{display:flex;align-items:center;gap:24px;padding:11px 16px;border-bottom:1px solid var(--line)}
 .topic-links a{justify-content:space-between;gap:6px;font-weight:bold}
 .topic-links span,.lg-roster span{color:var(--muted);font-size:12px;font-weight:400}
@@ -145,3 +145,14 @@ body .masthead .mast-logo b{font-family:"Segoe UI",Arial,sans-serif!important;fo
  .site-header .nav-shell nav[aria-label] a{padding:7px 0}
  .site-header .site-actions{margin-left:auto;min-height:35px}
 }
+
+.event-open .event-badge{border:0;background:transparent}
+.event-badge img{width:100%;height:100%;max-height:44px;object-fit:contain}
+.event-badge img[src$=".png"]{filter:brightness(0) saturate(0);opacity:.85}
+.event-badge img[src$=".jpg"]{clip-path:circle(48%)}
+:root[data-theme=dark] .event-badge img[src$=".png"]{filter:none;opacity:1}
+:root[data-theme=dark]{--page:#101318;--nav:#191d24;--panel:#191e25;--heading:#222934;--surface:#222934;--base:#151a21;--line:#353f4c;--hover:#293441;--text:#f0f3f7;--soft:#d1d8e0;--muted:#aab5c4;--minor:#aab5c4;--link:#e5c17e;--accent:#dfb96f}
+[data-theme=dark] .site-header{background:var(--nav);border-color:var(--line)}
+[data-theme=dark] .team-emblem img{filter:drop-shadow(0 0 1px #ffffff80)}
+[data-theme=dark] :is(input,select,textarea){color-scheme:dark}
+[data-theme=dark] input::placeholder{color:var(--muted)}

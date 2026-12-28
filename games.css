@@ -1,5 +1,4 @@
 
-:root,
 :root[data-theme="dark"] {
   --g-page: #0f1114;
   --g-panel: #181b20;
@@ -40,7 +39,7 @@
   --g-shadow: 0 2px 10px rgba(0, 0, 0, 0.35);
 }
 
-:root[data-theme="light"] {
+:root:not([data-theme="dark"]) {
   --g-page: #e7e9ed;
   --g-panel: #ffffff;
   --g-surface: #f4f5f7;
@@ -167,7 +166,7 @@
   cursor: pointer;
   white-space: nowrap;
   text-decoration: none;
-  transition: border-color 0.12s, background 0.12s, color 0.12s;
+  transition: border-color 0.12s;
 }
 .gm-btn:hover:not(:disabled) {
   background: var(--g-hover);
@@ -1085,3 +1084,60 @@
 }
 
 @media(min-width:761px){.games-root .hub-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+
+.games-root{--g-panel:var(--panel);--g-surface:var(--surface);--g-line:var(--line);--g-text:var(--text);--g-soft:var(--soft);--g-muted:var(--muted);--g-base:var(--base);--g-hover:var(--hover)}
+.guess-input-bar .gm-btn{height:36px;padding-inline:16px}
+.guess-help{font-size:12px;color:var(--g-muted);line-height:1.7}
+.guess-help summary{cursor:pointer;color:var(--link)}
+.bp-lanes{display:flex;align-items:stretch;border-bottom:1px solid var(--line);background:var(--panel);padding-inline:12px}
+.bp-lanes button{flex:0 1 68px;min-width:0;height:40px;border:0;border-bottom:2px solid transparent;background:none;color:var(--soft);font-size:13px;font-weight:600;cursor:pointer}
+.bp-lanes button:hover{background:var(--hover)}
+.bp-lanes button[aria-pressed=true]{color:var(--link);border-bottom-color:var(--accent);background:var(--g-accent-bg)}
+@media(max-width:760px){
+ .games-subnav{padding:0;min-height:0}
+ .games-subnav-note{display:none}
+ .games-tabs{width:100%}
+ .games-tabs a{flex:auto;padding:12px 4px;justify-content:center;font-size:12px}
+ .games-root .panel-heading{flex-wrap:wrap;gap:4px 12px;height:auto;padding:10px 12px}
+ .games-root .panel-heading h2{white-space:nowrap}
+ .games-root .panel-heading .small{font-size:11px}
+ .gm-toolbar{padding:10px;gap:9px}
+ .gm-group{gap:6px}
+ .gm-seg button,.gm-toolbar .gm-btn{min-height:36px;padding-inline:9px}
+ .guess-tries{display:none}
+ .guess-body{padding:10px;gap:10px;grid-template-columns:minmax(0,1fr)}
+ .guess-search,.guess-input-bar .gm-btn{height:42px}
+ .guess-search{font-size:16px;padding-inline:9px}
+ .guess-search::placeholder{font-size:13px}
+ .guess-dropdown{right:-66px;max-height:min(42dvh,280px)}
+ .guess-option{padding:8px;gap:7px}
+ .guess-option small{overflow-wrap:anywhere}
+ .guess-option-meta{flex-shrink:0}
+ .guess-legend{gap:5px 11px;font-size:11px}
+ .guess-board{min-width:0;gap:10px;grid-template-columns:minmax(0,1fr)}
+ .guess-board-wrap{overflow:visible}
+ .guess-head{display:none}
+ .guess-row{grid-template-columns:repeat(5,minmax(0,1fr));gap:3px}
+ .guess-cell.player{grid-column:1/-1;min-height:44px;padding:5px 8px}
+ .guess-cell.player>img{width:32px;height:32px}
+ .guess-cell:not(.player){min-width:0;min-height:72px;padding:6px 1px;gap:3px;overflow-wrap:anywhere;justify-content:flex-start;font-size:12px}
+ .guess-cell[data-label]::before{content:attr(data-label);font-size:10px;font-weight:400;opacity:.9}
+ .guess-cell small{font-size:10px;white-space:normal;line-height:1.3}
+ .guess-cell .team-inline{flex-direction:column;max-width:100%;gap:2px}
+ .guess-cell .team-emblem{display:none}
+ .guess-result-actions{flex-wrap:wrap}
+ .bp-pool-bar{padding:10px}
+ #bp2-search{width:100%!important;height:40px;font-size:16px}
+ .bp-lanes{padding:0}
+ .bp-lanes button{flex:1;padding:0;font-size:12px}
+ .bp-pool-grid{grid-template-columns:repeat(auto-fill,minmax(56px,1fr));padding:8px;gap:5px}
+}
+@media(max-width:760px){
+ .guess-result{padding:10px;gap:10px;grid-template-columns:56px minmax(0,1fr)}
+ .guess-result-photo{width:56px;height:64px}
+ .guess-result-info,.guess-result .gm-pill{overflow-wrap:anywhere;white-space:normal;max-width:100%}
+ .guess-result .gm-pill{height:auto}
+ .guess-result-actions .gm-btn{height:38px}
+ .guess-row .guess-cell:last-child small{font-size:9px}
+ .guess-option-meta{max-width:36%;white-space:normal;overflow-wrap:anywhere}
+}

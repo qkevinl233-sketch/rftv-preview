@@ -9,11 +9,16 @@ function eventFacts(event,matches) {
   const date=event.date_label&&!event.date_label.includes("待公布")?event.date_label.replace(" 北京时间",""):"—";
   return `<div class="event-facts">${[["比赛日期",date],["总奖金",money(details?.prize??event.prize)],["参赛队伍",count?count+" 支":"—"]].map(([k,v])=>`<div><small>${k}</small><strong>${escapeHtml(v)}</strong></div>`).join("")}</div>`;
 }
+const eventLogos={
+  "lgc-s4":"lgc.jpg","worlds-2026":"worlds.png","first-stand-2027":"first-stand.png",
+  "msi-2027":"msi.png","riot-117682466379299911":"lec.png","riot-117710290554180417":"cblol.png"
+};
 function eventCard(event) {
+  const logo=eventLogos[event.id];
   const matches=eventMatches(event.id);
   const next=matches.find(m=>["scheduled","live"].includes(m.status));
   return `<article class="event-listing"><a class="event-open" href="/events/${escapeHtml(event.id)}">
-    <span class="event-badge">${icon("rank")}</span><div><h3>${escapeHtml(event.name)}</h3><small>${escapeHtml(event.location||event.category)} · ${eventStates[event.status]}</small></div>${eventFacts(event,matches)}${icon("arrow")}</a>
+    <span class="event-badge">${logo?`<img src="/rftv-preview/assets/events/${logo}" alt="">`:icon("rank")}</span><div><h3>${escapeHtml(event.name)}</h3><small>${escapeHtml(event.location||event.category)} · ${eventStates[event.status]}</small></div>${eventFacts(event,matches)}${icon("arrow")}</a>
     ${next?`<a class="event-next" href="/matches/${next.id}">${next.status==="live"?"进行中":"下一场"}　${dateParts(next.start).monthDay} ${dateParts(next.start).time}　${next.teams.map(t=>escapeHtml(teams[t].short)).join(" vs ")}　→</a>`:event.status!=="finished"?'<span class="event-next">对阵待公布</span>':""}</article>`;
 }
 function eventsPage() {
@@ -206,7 +211,7 @@ function eventResults(event,query,all){
     ${list.length?groupedMatches(list,stage==="knockout"?"round":"date"):emptyState("暂无赛果")}</section>`;
 }
 function eventPage(id){
-  if(id==="lgc-s4")return legendsPage();
+  if(id==="lgc-s4")return new URLSearchParams(location.search).has("analysis")?RFTVLgcS4.renderPage():legendsPage();
   const event=events[id];
   if(!event?.id)return notFound();
   const query=new URLSearchParams(location.search);
@@ -219,10 +224,10 @@ function eventPage(id){
   document.title=event.name+" · "+(tabs[tab]||"总览")+" · 峡谷赛程";
   let content;
   if(tab==="results")content=eventResults(event,query,all);
-  else if(tab==="stats")content=eventStats(all);
+  else if(tab==="stats")content=worlds?RFTVAnalytics.renderWorldsEventStats():eventStats(all);
   else if(tab==="gallery")content=worlds?photos():panel("图集",emptyState("暂无公开图集"));
   else if(worlds){
-    content=awardBoard(detail,all)+playoffs(all)+swissPanel(all,sim)+highlights()+photos()+participants(detail.placements.map(r=>r.team));
+    content=awardBoard(detail,all)+RFTVAnalytics.renderWorldsOverviewTeaser()+playoffs(all)+swissPanel(all,sim)+highlights()+photos()+participants(detail.placements.map(r=>r.team));
   }else{
     const upcoming=all.filter(m=>m.status!=="finished");
     content=panel("赛事安排",upcoming.length?groupedMatches(upcoming):emptyState("对阵待公布",event.note))+

@@ -1,0 +1,1294 @@
+"use strict";
+
+/**
+ * RFTV Worlds 2026 Analytics & RIX v1.2 (Rift Impact Index) Engine
+ * 100% real data from Worlds 2026 seed.json + harness.json + riot.json (GPR).
+ *
+ * RIX v1.2 upgrades:
+ * - Official Riot GPR opponent-strength multiplier (0.84x–1.18x)
+ * - Calibrated spread (sd = 0.20, tournament Bayesian shrinkage k = 1.8)
+ * - Per-game MVP detection + 5+1 breakdown row
+ * - Team Objectives Comparison Strip (Gold / Towers / Dragons / Grubs / Barons)
+ * - 1v1 Role-vs-Role Dual-Overlay Hexagon Comparison
+ * - White-box RIX Methodology Modal (?)
+ * - Homepage Live RIX Top 5 Widget + Global Instant Search Dropdown
+ */
+const RFTVAnalytics = (() => {
+  let cache = null;
+  let cacheKey = "";
+
+  const ROLE_WEIGHTS = {
+    top:     { combat: 0.25, efficiency: 0.20, matchup: 0.22, utility: 0.13, impact: 0.20 },
+    jungle:  { combat: 0.20, efficiency: 0.15, matchup: 0.15, utility: 0.25, impact: 0.25 },
+    mid:     { combat: 0.26, efficiency: 0.22, matchup: 0.20, utility: 0.14, impact: 0.18 },
+    bot:     { combat: 0.30, efficiency: 0.25, matchup: 0.18, utility: 0.10, impact: 0.17 },
+    support: { combat: 0.12, efficiency: 0.13, matchup: 0.10, utility: 0.40, impact: 0.25 },
+  };
+  const DIM_NAMES = ["combat", "efficiency", "matchup", "utility", "impact"];
+  const DIM_LABELS = { combat: "作战", efficiency: "资源效率", matchup: "对位压制", utility: "功能参与", impact: "战局影响" };
+
+  function parseMinutes(dur) {
+    if (!dur) return 32;
+    const parts = String(dur).split(":").map(Number);
+    if (parts.length === 2 && Number.isFinite(parts[0]) && Number.isFinite(parts[1])) {
+      return Math.max(10, parts[0] + parts[1] / 60);
+    }
+    return 32;
+  }
+
+  function clamp(v, lo = -2.5, hi = 2.8) {
+    return Math.max(lo, Math.min(hi, v));
+  }
+
+  function zStats(arr) {
+    if (!arr.length) return [0, 1];
+    const mu = arr.reduce((s, x) => s + x, 0) / arr.length;
+    const vr = arr.reduce((s, x) => s + (x - mu) * (x - mu), 0) / Math.max(1, arr.length);
+    return [mu, Math.max(1e-6, Math.sqrt(vr))];
+  }
+
+  function percentile(val, sortedArr) {
+    if (!sortedArr.length) return 50;
+    let below = 0, equal = 0;
+    for (const v of sortedArr) {
+      if (v < val) below++;
+      else if (v === val) equal++;
+    }
+    return Math.max(12, Math.min(98, Math.round(((below + 0.5 * equal) / sortedArr.length) * 100)));
+  }
+
+  function ensure(eventId = "worlds-2026") {
+    const key = `${eventId}:${catalog?.matches?.length || 0}:${Object.keys(catalog?.harness_games || {}).length}:${catalog?.rankings?.length || 0}`;
+    if (cache && cacheKey === key) return cache;
+
+    const hGames = catalog?.harness_games || {};
+    const rosterMap = catalog?.rosters?.current || {};
+    const gprMap = new Map((catalog?.rankings || []).map(r => [r.team, Number(r.score || 1220)]));
+
+    const matches = (catalog?.matches || [])
+      .filter(m => m.event_id === eventId && m.status === "finished" && !m.demo)
+      .slice()
+      .sort((a, b) => Date.parse(a.start || 0) - Date.parse(b.start || 0));
+
+    const gameRows = [];
+    const teamsMap = new Map();
+    const champs = new Map();
+    const roleChamps = new Map();
+    let totalGames = 0, blueWins = 0, totalMin = 0, totalKills = 0;
+    let longestGame = null, shortestGame = null;
+
+    for (const m of matches) {
+      const stageW = m.stage === "knockout" ? 1.06 : m.stage === "swiss" ? 1.00 : 0.90;
+      for (const g of m.games || []) {
+        if (!g.lineups || !g.kills) continue;
+        totalGames++;
+        const mins = parseMinutes(g.duration);
+        totalMin += mins;
+        totalKills += (g.kills[g.blue] || 0) + (g.kills[g.red] || 0);
+        if (g.winner === g.blue) blueWins++;
+        if (!longestGame || mins > longestGame.mins) longestGame = { mins, duration: g.duration, match: m, game: g };
+        if (!shortestGame || mins < shortestGame.mins) shortestGame = { mins, duration: g.duration, match: m, game: g };
+
+        const ext = hGames[g.id] || {};
+        const extByName = new Map((ext.players || []).map(x => [String(x.player || "").toLowerCase(), x]));
+        const obj = ext.objectives || {};
+
+        for (const a of g.actions || []) {
+          if (a.kind !== "ban" || !a.champion) continue;
+          const ch = champs.get(a.champion) || { id: a.champion, pick: 0, ban: 0, wins: 0, bluePicks: 0, blueWins: 0, redPicks: 0, redWins: 0, k: 0, d: 0, a: 0, roles: {} };
+          ch.ban++;
+          champs.set(a.champion, ch);
+        }
+
+        const sideTotals = {};
+        const roleLookup = {};
+        for (const side of ["blue", "red"]) {
+          const tid = g[side];
+          const plist = g.lineups[tid] || [];
+          roleLookup[tid] = Object.fromEntries(plist.map(p => [p.role, p]));
+          let tdmg = 0, tgold = 0, tvis = 0, tdeaths = 0;
+          for (const pl of plist) {
+            const ep = extByName.get(String(pl.player || "").toLowerCase()) || {};
+            tdmg += ep.damage || 0;
+            tgold += ep.gold || 0;
+            tvis += ep.vision || 0;
+            tdeaths += pl.kda?.[1] || 0;
+          }
+          sideTotals[tid] = {
+            dmg: Math.max(1, tdmg),
+            gold: Math.max(1, tgold),
+            vis: Math.max(1, tvis),
+            deaths: Math.max(1, tdeaths),
+            kills: Math.max(1, g.kills[tid] || 0),
+            goldTotal: obj[side]?.gold_total || tgold,
+          };
+        }
+
+        for (const side of ["blue", "red"]) {
+          const tid = g[side];
+          const opp = g[side === "blue" ? "red" : "blue"];
+          if (!tid || !g.lineups[tid]) continue;
+          const won = g.winner === tid;
+          const tt = sideTotals[tid];
+          const oppTt = sideTotals[opp];
+          const goldDeficit = (oppTt.goldTotal - tt.goldTotal) / Math.max(1, oppTt.goldTotal + tt.goldTotal);
+          const oppGpr = gprMap.get(opp) ?? 1220;
+          const oppFactor = Math.max(0.84, Math.min(1.18, 1.0 + (oppGpr - 1410) / 1400));
+
+          const tRec = teamsMap.get(tid) || {
+            id: tid, games: 0, wins: 0, blueGames: 0, blueWins: 0, redGames: 0, redWins: 0,
+            kills: 0, deaths: 0, mins: 0, winMins: 0,
+            towers: 0, dragons: 0, grubs: 0, barons: 0, goldTotal: 0, objGames: 0,
+            playerTotals: new Map(), champTotals: new Map(), recentMatches: []
+          };
+          tRec.games++;
+          if (won) { tRec.wins++; tRec.winMins += mins; }
+          if (side === "blue") { tRec.blueGames++; if (won) tRec.blueWins++; }
+          else { tRec.redGames++; if (won) tRec.redWins++; }
+          tRec.kills += g.kills[tid] || 0;
+          tRec.deaths += g.kills[opp] || 0;
+          tRec.mins += mins;
+          if (obj[side]) {
+            tRec.objGames++;
+            tRec.towers += obj[side].towers || 0;
+            tRec.dragons += obj[side].dragons || 0;
+            tRec.grubs += obj[side].grubs || 0;
+            tRec.barons += obj[side].barons || 0;
+            tRec.goldTotal += obj[side].gold_total || 0;
+          }
+
+          for (const pl of g.lineups[tid]) {
+            const nameLower = String(pl.player || "").toLowerCase();
+            const pid = rosterMap[nameLower] || `name:${nameLower}`;
+            const ep = extByName.get(nameLower) || {};
+            const oppPl = roleLookup[opp]?.[pl.role] || pl;
+            const oppEp = extByName.get(String(oppPl.player || "").toLowerCase()) || {};
+            const [k, d, a] = pl.kda || [0, 0, 0];
+            const [ok, od, oa] = oppPl.kda || [0, 0, 0];
+
+            const ch = champs.get(pl.champion) || { id: pl.champion, pick: 0, ban: 0, wins: 0, bluePicks: 0, blueWins: 0, redPicks: 0, redWins: 0, k: 0, d: 0, a: 0, roles: {} };
+            ch.pick++; if (won) ch.wins++;
+            if (side === "blue") { ch.bluePicks++; if (won) ch.blueWins++; }
+            else { ch.redPicks++; if (won) ch.redWins++; }
+            ch.k += k; ch.d += d; ch.a += a;
+            ch.roles[pl.role] = (ch.roles[pl.role] || 0) + 1;
+            champs.set(pl.champion, ch);
+
+            if (!roleChamps.has(pl.role)) roleChamps.set(pl.role, new Map());
+            const rMap = roleChamps.get(pl.role);
+            const rch = rMap.get(pl.champion) || { id: pl.champion, pick: 0, wins: 0, k: 0, d: 0, a: 0 };
+            rch.pick++; if (won) rch.wins++; rch.k += k; rch.d += d; rch.a += a;
+            rMap.set(pl.champion, rch);
+
+            const tc = tRec.champTotals.get(pl.champion) || { id: pl.champion, games: 0, wins: 0 };
+            tc.games++; if (won) tc.wins++;
+            tRec.champTotals.set(pl.champion, tc);
+
+            const tp = tRec.playerTotals.get(pid) || { pid, name: pl.player, role: pl.role, games: 0, dmg: 0, gold: 0, teamDmg: 0, teamGold: 0, champs: {} };
+            tp.games++; tp.role = pl.role;
+            tp.dmg += ep.damage || 0; tp.gold += ep.gold || 0;
+            tp.teamDmg += tt.dmg; tp.teamGold += tt.gold;
+            tp.champs[pl.champion] = (tp.champs[pl.champion] || 0) + 1;
+            tRec.playerTotals.set(pid, tp);
+
+            const effKda = (k + 0.85 * a) / Math.max(1, d);
+            const dpm = (ep.damage || 0) / mins;
+            const gpm = (ep.gold || 0) / mins;
+            const csm = (ep.cs || 0) / mins;
+            const vpm = (ep.vision || 0) / mins;
+            const kpSmooth = (k + a + 2.6) / (tt.kills + 4.0);
+            const kpRaw = ep.kp_pct != null ? Math.min(100, ep.kp_pct) : ((k + a) * 100) / tt.kills;
+            const dmgShare = (ep.damage || 0) / tt.dmg;
+            const goldShare = (ep.gold || 0) / tt.gold;
+            const visShare = (ep.vision || 0) / tt.vis;
+            const deathShare = d / tt.deaths;
+            const resEff = pl.role === "support"
+              ? Math.min(3.6, visShare / Math.max(0.11, goldShare))
+              : Math.min(2.2, dmgShare / Math.max(0.13, goldShare));
+
+            gameRows.push({
+              matchId: m.id, stageW, oppFactor, gameId: g.id, gameNum: g.number, date: m.start,
+              team: tid, opp, won, pid, name: pl.player, nameLower, role: pl.role, champion: pl.champion,
+              k, d, a, mins,
+              cs: ep.cs ?? null, gold: ep.gold ?? null, dmg: ep.damage ?? null, vision: ep.vision ?? null, kpRaw,
+              hasExt: ep.cs != null,
+              effKda, dpm, gpm, csm, vpm, kpSmooth, dmgShare, goldShare, visShare, deathShare, resEff,
+              diffGpm: gpm - (oppEp.gold || 0) / mins,
+              diffCsm: csm - (oppEp.cs || 0) / mins,
+              diffDpm: dpm - (oppEp.damage || 0) / mins,
+              diffVpm: vpm - (oppEp.vision || 0) / mins,
+              diffKa: (k + 0.8 * a - d) - (ok + 0.8 * oa - od),
+              goldDeficit,
+            });
+          }
+          teamsMap.set(tid, tRec);
+        }
+      }
+      for (const tid of m.teams) {
+        const tRec = teamsMap.get(tid);
+        if (tRec && !tRec.recentMatches.includes(m)) tRec.recentMatches.push(m);
+      }
+    }
+
+    // ---- RIX v1.2 Role-Normalized + GPR Opponent-Weighted Scoring ----
+    const byRole = { top: [], jungle: [], mid: [], bot: [], support: [] };
+    for (const r of gameRows) if (byRole[r.role]) byRole[r.role].push(r);
+
+    const fKeys = ["effKda", "dpm", "dmgShare", "gpm", "resEff", "diffGpm", "diffCsm", "diffDpm", "diffVpm", "diffKa", "kpSmooth", "vpm", "visShare", "deathShare"];
+    const rStats = {};
+    for (const [role, grp] of Object.entries(byRole)) {
+      rStats[role] = {};
+      for (const fk of fKeys) rStats[role][fk] = zStats(grp.map(x => x[fk]));
+    }
+    const zVal = (r, fk) => {
+      const [mu, sd] = rStats[r.role][fk];
+      return clamp((r[fk] - mu) / sd);
+    };
+
+    for (const r of gameRows) {
+      const rl = r.role;
+      const cRaw = rl === "support"
+        ? 0.50 * zVal(r, "effKda") + 0.25 * zVal(r, "dpm") + 0.25 * zVal(r, "dmgShare")
+        : 0.35 * zVal(r, "effKda") + 0.35 * zVal(r, "dpm") + 0.30 * zVal(r, "dmgShare");
+      const eRaw = rl === "support"
+        ? 0.70 * zVal(r, "resEff") + 0.30 * zVal(r, "gpm")
+        : 0.65 * zVal(r, "resEff") + 0.35 * zVal(r, "gpm");
+      const mRaw = rl === "support"
+        ? 0.45 * zVal(r, "diffVpm") + 0.30 * zVal(r, "diffGpm") + 0.25 * zVal(r, "diffDpm")
+        : rl === "jungle"
+          ? 0.40 * zVal(r, "diffGpm") + 0.30 * zVal(r, "diffCsm") + 0.30 * zVal(r, "diffVpm")
+          : 0.40 * zVal(r, "diffGpm") + 0.35 * zVal(r, "diffCsm") + 0.25 * zVal(r, "diffDpm");
+      const uRaw = rl === "support"
+        ? 0.40 * zVal(r, "kpSmooth") + 0.35 * zVal(r, "vpm") + 0.25 * zVal(r, "visShare")
+        : 0.55 * zVal(r, "kpSmooth") + 0.25 * zVal(r, "vpm") + 0.20 * zVal(r, "visShare");
+      let defBonus = 0;
+      if (!r.won && r.goldDeficit > 0.02 && cRaw > 0.25 && r.d <= 3) {
+        defBonus = Math.min(0.35, r.goldDeficit * (cRaw + Math.max(0, uRaw)) * 1.4);
+      }
+      const winAdj = r.won ? 0.36 : -0.32;
+      const iRaw = 0.45 * zVal(r, "diffKa") - 0.35 * zVal(r, "deathShare") + winAdj + defBonus;
+      r.dimRaw = { combat: cRaw, efficiency: eRaw, matchup: mRaw, utility: uRaw, impact: iRaw };
+    }
+
+    const dimNorm = {};
+    for (const [role, grp] of Object.entries(byRole)) {
+      dimNorm[role] = {};
+      for (const dn of DIM_NAMES) dimNorm[role][dn] = zStats(grp.map(x => x.dimRaw[dn]));
+    }
+    for (const r of gameRows) {
+      const w = ROLE_WEIGHTS[r.role];
+      r.dim100 = {};
+      let compZ = 0;
+      for (const dn of DIM_NAMES) {
+        const [mu, sd] = dimNorm[r.role][dn];
+        const zv = clamp((r.dimRaw[dn] - mu) / sd);
+        r.dim100[dn] = Math.max(15, Math.min(99, Math.round(60 + zv * 14)));
+        compZ += w[dn] * zv;
+      }
+      r.compZRaw = compZ;
+    }
+
+    for (const [role, grp] of Object.entries(byRole)) {
+      const [mu, sd] = zStats(grp.map(x => x.compZRaw));
+      for (const r of grp) {
+        const rz = (r.compZRaw - mu) / sd;
+        const mult = rz > 0 ? (r.stageW * r.oppFactor) : (1.0 / r.oppFactor);
+        r.rix = Math.round(Math.max(0.40, Math.min(1.85, 1.00 + rz * 0.20 * mult)) * 100) / 100;
+      }
+    }
+
+    const byChampRix = new Map();
+    for (const r of gameRows) {
+      if (!byChampRix.has(r.champion)) byChampRix.set(r.champion, []);
+      byChampRix.get(r.champion).push(r.rix);
+    }
+    const champBaseline = new Map();
+    for (const [ch, arr] of byChampRix.entries()) {
+      champBaseline.set(ch, (arr.reduce((s, x) => s + x, 0) + 4.0) / (arr.length + 4));
+    }
+    for (const r of gameRows) {
+      r.heroStd = Math.round((r.rix - (champBaseline.get(r.champion) || 1.0)) * 100) / 100;
+    }
+
+    // Build lookups + per-game MVP
+    const gameRatings = new Map();
+    const gameMvp = new Map(); // gameId -> nameLower
+    const players = new Map();
+    for (const r of gameRows) {
+      if (!gameRatings.has(r.gameId)) gameRatings.set(r.gameId, new Map());
+      gameRatings.get(r.gameId).set(r.nameLower, r);
+      const curMvp = gameMvp.get(r.gameId);
+      if (!curMvp || r.rix > curMvp.rix) gameMvp.set(r.gameId, r);
+
+      const p = players.get(r.pid) || {
+        pid: r.pid, name: r.name, team: r.team, role: r.role,
+        games: 0, wins: 0, k: 0, d: 0, a: 0, mins: 0,
+        cs: 0, gold: 0, dmg: 0, vision: 0, kpSum: 0, extGames: 0,
+        rixSum: 0, heroStdSum: 0, resEffSum: 0,
+        dimSums: { combat: 0, efficiency: 0, matchup: 0, utility: 0, impact: 0 },
+        gameLog: [], champs: new Map()
+      };
+      p.team = r.team; p.role = r.role;
+      p.games++; if (r.won) p.wins++;
+      p.k += r.k; p.d += r.d; p.a += r.a; p.mins += r.mins;
+      p.rixSum += r.rix; p.heroStdSum += r.heroStd; p.resEffSum += r.resEff;
+      for (const dn of DIM_NAMES) p.dimSums[dn] += r.dim100[dn];
+      if (r.hasExt) {
+        p.extGames++; p.cs += r.cs || 0; p.gold += r.gold || 0; p.dmg += r.dmg || 0;
+        p.vision += r.vision || 0; p.kpSum += r.kpRaw || 0;
+      }
+      p.gameLog.push({
+        matchId: r.matchId, gameNum: r.gameNum, date: r.date, opp: r.opp, won: r.won,
+        champion: r.champion, k: r.k, d: r.d, a: r.a, kda: (r.k + r.a) / Math.max(1, r.d),
+        mins: r.mins, cs: r.cs, gold: r.gold, dmg: r.dmg, rix: r.rix, heroStd: r.heroStd,
+      });
+
+      const pc = p.champs.get(r.champion) || { id: r.champion, games: 0, wins: 0, k: 0, d: 0, a: 0, mins: 0, cs: 0, dmg: 0, gold: 0, rixSum: 0, extGames: 0, lastMatchId: r.matchId, lastGameNum: r.gameNum };
+      pc.games++; if (r.won) pc.wins++;
+      pc.k += r.k; pc.d += r.d; pc.a += r.a; pc.mins += r.mins; pc.rixSum += r.rix;
+      pc.lastMatchId = r.matchId; pc.lastGameNum = r.gameNum;
+      if (r.hasExt) { pc.extGames++; pc.cs += r.cs || 0; pc.dmg += r.dmg || 0; pc.gold += r.gold || 0; }
+      p.champs.set(r.champion, pc);
+      players.set(r.pid, p);
+    }
+
+    for (const p of players.values()) {
+      p.kdaVal = (p.k + p.a) / Math.max(1, p.d);
+      p.dpm = p.extGames ? p.dmg / p.mins : 0;
+      p.csm = p.extGames ? p.cs / p.mins : 0;
+      p.gpm = p.extGames ? p.gold / p.mins : 0;
+      p.vpm = p.extGames ? p.vision / p.mins : 0;
+      p.kpAvg = p.extGames ? p.kpSum / p.extGames : 0;
+      p.winRate = p.games ? (p.wins * 100) / p.games : 0;
+      p.rixRaw = p.rixSum / Math.max(1, p.games);
+      p.rix = (p.rixSum + 1.8) / (p.games + 1.8);
+      p.heroStd = p.heroStdSum / Math.max(1, p.games);
+      p.resEff = p.resEffSum / Math.max(1, p.games);
+      p.dims = {};
+      for (const dn of DIM_NAMES) p.dims[dn] = Math.round(p.dimSums[dn] / Math.max(1, p.games));
+      const heroScore100 = Math.max(20, Math.min(98, Math.round(60 + p.heroStd * 110)));
+      p.radar = [
+        { label: "作战", sub: `${p.dims.combat}分`, score: p.dims.combat, avg: 60 },
+        { label: "资源效率", sub: `${p.dims.efficiency}分`, score: p.dims.efficiency, avg: 60 },
+        { label: "对位压制", sub: `${p.dims.matchup}分`, score: p.dims.matchup, avg: 60 },
+        { label: "功能参与", sub: `${p.dims.utility}分`, score: p.dims.utility, avg: 60 },
+        { label: "战局影响", sub: `${p.dims.impact}分`, score: p.dims.impact, avg: 60 },
+        { label: "英雄标准", sub: `${p.heroStd >= 0 ? "+" : ""}${p.heroStd.toFixed(2)}`, score: heroScore100, avg: 60 },
+      ];
+    }
+
+    const tMetrics = { tempo: [], dragons: [], barons: [], towers: [], gpm: [], kills: [] };
+    for (const t of teamsMap.values()) {
+      const og = Math.max(1, t.objGames);
+      t.avgMins = t.mins / Math.max(1, t.games);
+      t.avgWinMins = t.wins ? t.winMins / t.wins : t.avgMins + 3;
+      t.grubsPg = t.grubs / og;
+      t.dragonsPg = t.dragons / og;
+      t.baronsPg = t.barons / og;
+      t.towersPg = t.towers / og;
+      t.teamGpm = t.objGames ? t.goldTotal / t.mins : 0;
+      t.killsPg = t.kills / Math.max(1, t.games);
+      t.tempoRaw = t.grubsPg * 10 - (t.avgWinMins - 30) * 1.2;
+      tMetrics.tempo.push(t.tempoRaw);
+      tMetrics.dragons.push(t.dragonsPg);
+      tMetrics.barons.push(t.baronsPg);
+      tMetrics.towers.push(t.towersPg);
+      tMetrics.gpm.push(t.teamGpm);
+      tMetrics.kills.push(t.killsPg);
+    }
+    for (const k of Object.keys(tMetrics)) tMetrics[k].sort((a, b) => a - b);
+    const avgArr = arr => arr.length ? arr.reduce((s, x) => s + x, 0) / arr.length : 0;
+    for (const t of teamsMap.values()) {
+      t.radar = [
+        { label: "前期节奏", sub: `${t.grubsPg.toFixed(1)}巢`, score: percentile(t.tempoRaw, tMetrics.tempo), avg: percentile(avgArr(tMetrics.tempo), tMetrics.tempo) },
+        { label: "控龙能力", sub: `${t.dragonsPg.toFixed(1)}龙`, score: percentile(t.dragonsPg, tMetrics.dragons), avg: percentile(avgArr(tMetrics.dragons), tMetrics.dragons) },
+        { label: "大龙掌控", sub: `${t.baronsPg.toFixed(2)}男`, score: percentile(t.baronsPg, tMetrics.barons), avg: percentile(avgArr(tMetrics.barons), tMetrics.barons) },
+        { label: "推塔运营", sub: `${t.towersPg.toFixed(1)}塔`, score: percentile(t.towersPg, tMetrics.towers), avg: percentile(avgArr(tMetrics.towers), tMetrics.towers) },
+        { label: "经济压制", sub: `${Math.round(t.teamGpm)}/m`, score: percentile(t.teamGpm, tMetrics.gpm), avg: percentile(avgArr(tMetrics.gpm), tMetrics.gpm) },
+        { label: "团战火力", sub: `${t.killsPg.toFixed(1)}杀`, score: percentile(t.killsPg, tMetrics.kills), avg: percentile(avgArr(tMetrics.kills), tMetrics.kills) },
+      ];
+    }
+
+    cacheKey = key;
+    cache = {
+      eventId, totalGames,
+      blueWinRate: totalGames ? (blueWins * 100) / totalGames : 50,
+      avgDuration: totalGames ? `${Math.floor(totalMin / totalGames)}:${String(Math.round(((totalMin / totalGames) % 1) * 60)).padStart(2, "0")}` : "—",
+      avgKills: totalGames ? (totalKills / totalGames).toFixed(1) : "—",
+      distinctChamps: [...champs.values()].filter(c => c.pick > 0).length,
+      longestGame, shortestGame,
+      players, teams: teamsMap, champs, roleChamps, gameRatings, gameMvp,
+    };
+    return cache;
+  }
+
+  function heroIcon(championId) {
+    const hero = catalog.champions[championId];
+    const name = hero?.name || championId || "待确认";
+    return `<span class="champion-mini" title="${escapeHtml(name)}"><span aria-hidden="true">${escapeHtml(name.slice(0, 2))}</span>${hero?.image ? `<img src="${escapeHtml(hero.image)}" alt="${escapeHtml(name)}" decoding="sync" onerror="this.remove()">` : ""}</span>`;
+  }
+
+  function rixClass(v) {
+    return v >= 1.15 ? "pos" : v <= 0.85 ? "neg" : "";
+  }
+
+  function rixHelpBtn() {
+    return `<button type="button" class="rix-help-btn" data-rix-help aria-label="查看 RIX 评价体系说明" title="RIX 5+1 表现分说明">?</button>`;
+  }
+
+  function getGamePlayerRating(gameId, playerName) {
+    const data = ensure("worlds-2026");
+    return data.gameRatings.get(gameId)?.get(String(playerName || "").toLowerCase()) || null;
+  }
+
+  function isGameMvp(gameId, playerName) {
+    const data = ensure("worlds-2026");
+    const mvp = data.gameMvp.get(gameId);
+    return !!(mvp && mvp.nameLower === String(playerName || "").toLowerCase());
+  }
+
+  /**
+   * White-box RIX v1.2 Methodology Modal (explains principles & 5+1 pillars without exposing secret coefficients)
+   */
+  function openRixModal() {
+    let modal = document.getElementById("rix-info-modal");
+    if (!modal) {
+      modal = document.createElement("div");
+      modal.id = "rix-info-modal";
+      modal.className = "rix-modal-backdrop";
+      modal.innerHTML = `<div class="rix-modal" role="dialog" aria-modal="true" aria-labelledby="rix-modal-title">
+        <div class="rix-modal-head">
+          <h3 id="rix-modal-title"><span class="section-mark"></span>RIX (Rift Impact Index) 5+1 评价体系 · v1.2</h3>
+          <button type="button" class="rix-modal-close" data-rix-close aria-label="关闭">✕</button>
+        </div>
+        <div class="rix-modal-body">
+          <p class="rix-lead"><strong>核心目标</strong>：在给定英雄、分路、经济资源与对手强度的条件下，量化选手通过操作与决策为团队创造的实际比赛价值。基准分为 <b>1.00</b>（优秀 1.15+，统治级 1.30+）。</p>
+          <div class="rix-pillars">
+            <div><strong>① 作战 Combat</strong><small>解构传统击杀（抬高助攻权）+ 分均伤害 + 伤害占比，弱化纯抢人头。</small></div>
+            <div><strong>② 资源效率 Efficiency</strong><small>核心看「伤害占比 ÷ 经济占比」（辅助看视野转化），奖励吃少打多。</small></div>
+            <div><strong>③ 对位压制 Matchup</strong><small>精确对比同局对位敌方选手的经济、补刀与视野差，摆脱对局节奏干扰。</small></div>
+            <div><strong>④ 功能参与 Utility</strong><small>采用贝叶斯平滑参团率 + 视野得分，杜绝低人头败局 100% 参团虚高。</small></div>
+            <div><strong>⑤ 战局影响 Impact v1</strong><small>对位净胜、死亡占比代价与逆风扛局加成，并叠加官方 GPR 对手强度与赛段系数。</small></div>
+            <div class="rix-pillar-std"><strong>独立项 · 英雄标准分</strong><small>单列展示当前发挥相对同英雄期望基线的偏离（如 +0.16），区分“赛场价值”与“英雄熟练度”。</small></div>
+          </div>
+          <div class="rix-principles">
+            <span>✓ 分位置 Z-Score 标准化（五路均值为 1.00，辅助可凭顶级功能拿 MVP）</span>
+            <span>✓ 不机械奖励多杀（MKs）或单人小龙数（控龙归战队维度）</span>
+            <span>✓ 当前为赛后统计 v1.2；未来接入逐秒事件流后将升级真实实时胜率 Swing</span>
+          </div>
+        </div>
+      </div>`;
+      document.body.appendChild(modal);
+    }
+    modal.hidden = false;
+  }
+
+  /**
+   * Match Detail: Blue vs Red Team Objectives & Gold Comparison Strip
+   */
+  function renderObjectivesStrip(match, game) {
+    if (!game) return "";
+    const obj = catalog?.harness_games?.[game.id]?.objectives;
+    if (!obj || (!obj.blue && !obj.red)) return "";
+    const b = obj.blue || {}, r = obj.red || {};
+    const fmtG = n => n >= 1000 ? `${(n / 1000).toFixed(1)}k` : String(n || 0);
+    const items = [
+      ["总经济", b.gold_total || 0, r.gold_total || 0, fmtG(b.gold_total), fmtG(r.gold_total)],
+      ["防御塔", b.towers || 0, r.towers || 0, String(b.towers || 0), String(r.towers || 0)],
+      ["小龙", b.dragons || 0, r.dragons || 0, String(b.dragons || 0), String(r.dragons || 0)],
+      ["巢虫", b.grubs || 0, r.grubs || 0, String(b.grubs || 0), String(r.grubs || 0)],
+      ["大龙", b.barons || 0, r.barons || 0, String(b.barons || 0), String(r.barons || 0)],
+    ];
+    return `<div class="obj-strip">
+      <div class="obj-strip-head">
+        <span class="obj-side blue">${emblem(game.blue)}<b>${escapeHtml(teams[game.blue]?.short || "")}</b> 蓝方</span>
+        <span class="obj-mid-title">第 ${game.number} 局团队资源对比</span>
+        <span class="obj-side red">红方 <b>${escapeHtml(teams[game.red]?.short || "")}</b>${emblem(game.red)}</span>
+      </div>
+      <div class="obj-grid">
+        ${items.map(([lbl, bv, rv, bt, rt]) => {
+          const sum = Math.max(1, bv + rv);
+          const bp = Math.round((bv * 100) / sum);
+          return `<div class="obj-cell">
+            <div class="obj-nums"><b class="blue-txt">${bt}</b><span>${lbl}</span><b class="red-txt">${rt}</b></div>
+            <div class="obj-bar"><i class="ob-b" style="width:${bp}%"></i><i class="ob-r" style="width:${100 - bp}%"></i></div>
+          </div>`;
+        }).join("")}
+      </div>
+    </div>`;
+  }
+
+  /**
+   * Dual-Overlay 1v1 Hexagon Radar (Blue Player vs Red Player on Same 6 Axes!)
+   */
+  function renderDualHexRadar(axesA, axesB, labelA, labelB) {
+    const cx = 152, cy = 128, R = 80;
+    const pt = (i, ratio) => {
+      const ang = -Math.PI / 2 + (i * Math.PI) / 3;
+      return [cx + R * ratio * Math.cos(ang), cy + R * ratio * Math.sin(ang)];
+    };
+    const poly = ratios => ratios.map((r, i) => pt(i, r).map(n => n.toFixed(1)).join(",")).join(" ");
+    const rings = [0.25, 0.5, 0.75, 1].map(r => `<polygon class="hex-ring" points="${poly(Array(6).fill(r))}"/>`).join("");
+    const spokes = Array.from({ length: 6 }, (_, i) => {
+      const [x, y] = pt(i, 1);
+      return `<line class="hex-spoke" x1="${cx}" y1="${cy}" x2="${x.toFixed(1)}" y2="${y.toFixed(1)}"/>`;
+    }).join("");
+    const polyA = `<polygon class="hex-dual-a" points="${poly(axesA.map(a => a.score / 100))}"/>`;
+    const polyB = `<polygon class="hex-dual-b" points="${poly(axesB.map(a => a.score / 100))}"/>`;
+    const labels = axesA.map((a, i) => {
+      const [x, y] = pt(i, 1.24);
+      const anchor = i === 0 || i === 3 ? "middle" : i < 3 ? "start" : "end";
+      const dy = i === 0 ? -4 : i === 3 ? 11 : 2;
+      return `<text class="hex-axis-name" x="${x.toFixed(1)}" y="${(y + dy).toFixed(1)}" text-anchor="${anchor}">${escapeHtml(a.label)}</text>`;
+    }).join("");
+    return `<div class="hex-box">
+      <svg class="hex-svg" viewBox="0 0 304 264" role="img" aria-label="1v1 对位六角对比图">
+        ${rings}${spokes}${polyA}${polyB}${labels}
+      </svg>
+      <div class="hex-legend">
+        <span><i class="lg-blue"></i>${escapeHtml(labelA)}</span>
+        <span><i class="lg-red"></i>${escapeHtml(labelB)}</span>
+      </div>
+    </div>`;
+  }
+
+  /**
+   * Match Detail: 1v1 Role-vs-Role Overlay Comparison Panel
+   */
+  function renderMatchDuelPanel(match, game, activeRole = "mid") {
+    if (!game?.lineups || !game.blue || !game.red) return "";
+    const data = ensure("worlds-2026");
+    const gMap = data.gameRatings.get(game.id);
+    if (!gMap) return "";
+
+    const roleOrder = ["top", "jungle", "mid", "bot", "support"];
+    const pA = game.lineups[game.blue]?.find(x => x.role === activeRole);
+    const pB = game.lineups[game.red]?.find(x => x.role === activeRole);
+    if (!pA || !pB) return "";
+    const rA = gMap.get(pA.player.toLowerCase());
+    const rB = gMap.get(pB.player.toLowerCase());
+    if (!rA || !rB) return "";
+
+    const makeAxes = r => [
+      { label: "作战", score: r.dim100.combat },
+      { label: "资源效率", score: r.dim100.efficiency },
+      { label: "对位压制", score: r.dim100.matchup },
+      { label: "功能参与", score: r.dim100.utility },
+      { label: "战局影响", score: r.dim100.impact },
+      { label: "英雄标准", score: Math.max(20, Math.min(98, Math.round(60 + r.heroStd * 110))) },
+    ];
+
+    const compareRows = [
+      ["RIX 表现分", rA.rix.toFixed(2), rB.rix.toFixed(2), rA.rix, rB.rix],
+      ["作战 Combat", `${rA.dim100.combat}`, `${rB.dim100.combat}`, rA.dim100.combat, rB.dim100.combat],
+      ["资源效率", `${rA.dim100.efficiency}`, `${rB.dim100.efficiency}`, rA.dim100.efficiency, rB.dim100.efficiency],
+      ["对位压制", `${rA.dim100.matchup}`, `${rB.dim100.matchup}`, rA.dim100.matchup, rB.dim100.matchup],
+      ["功能参与", `${rA.dim100.utility}`, `${rB.dim100.utility}`, rA.dim100.utility, rB.dim100.utility],
+      ["战局影响", `${rA.dim100.impact}`, `${rB.dim100.impact}`, rA.dim100.impact, rB.dim100.impact],
+      ["英雄标准分", `${rA.heroStd >= 0 ? "+" : ""}${rA.heroStd.toFixed(2)}`, `${rB.heroStd >= 0 ? "+" : ""}${rB.heroStd.toFixed(2)}`, rA.heroStd, rB.heroStd],
+    ];
+
+    return `<section id="match-duel-panel" class="panel an-panel">
+      <div class="panel-heading">
+        <h2><span class="section-mark"></span>第 ${game.number} 局同位置 1v1 六角对比 ${rixHelpBtn()}</h2>
+        <div class="an-tabs">
+          ${roleOrder.map(rl => `<button type="button" class="an-tab ${activeRole === rl ? "active" : ""}" data-duel-match="${escapeHtml(match.id)}" data-duel-game="${game.number}" data-duel-role="${rl}">${rolesCN[rl]}</button>`).join("")}
+        </div>
+      </div>
+      <div class="duel-head-bar">
+        <div class="dh-side blue">${heroIcon(pA.champion)}<div><strong>${escapeHtml(pA.player)}</strong><small>${escapeHtml(teams[game.blue].short)} · ${pA.kda.join("-")}</small></div><b class="dh-rix ${rixClass(rA.rix)}">${rA.rix.toFixed(2)}</b></div>
+        <span class="dh-vs">${rolesCN[activeRole]} VS</span>
+        <div class="dh-side red"><b class="dh-rix ${rixClass(rB.rix)}">${rB.rix.toFixed(2)}</b><div><strong>${escapeHtml(pB.player)}</strong><small>${escapeHtml(teams[game.red].short)} · ${pB.kda.join("-")}</small></div>${heroIcon(pB.champion)}</div>
+      </div>
+      <div class="an-split-2">
+        <div class="an-col-hex">
+          ${renderDualHexRadar(makeAxes(rA), makeAxes(rB), `${pA.player} (${teams[game.blue].short})`, `${pB.player} (${teams[game.red].short})`)}
+        </div>
+        <div class="an-col-form duel-bars-col">
+          ${compareRows.map(([lbl, va, vb, na, nb]) => `<div class="duel-row">
+            <b class="${na > nb ? "blue-txt" : "muted"}">${va}</b>
+            <span class="duel-lbl">${lbl}</span>
+            <b class="${nb > na ? "red-txt" : "muted"}">${vb}</b>
+          </div>`).join("")}
+        </div>
+      </div>
+    </section>`;
+  }
+
+  function renderHexRadar(axes, baselineLabel = "同位置基准") {
+    const cx = 148, cy = 128, R = 82;
+    const pt = (i, ratio) => {
+      const ang = -Math.PI / 2 + (i * Math.PI) / 3;
+      return [cx + R * ratio * Math.cos(ang), cy + R * ratio * Math.sin(ang)];
+    };
+    const poly = ratios => ratios.map((r, i) => pt(i, r).map(n => n.toFixed(1)).join(",")).join(" ");
+    const rings = [0.25, 0.5, 0.75, 1].map(r => `<polygon class="hex-ring" points="${poly(Array(6).fill(r))}"/>`).join("");
+    const spokes = Array.from({ length: 6 }, (_, i) => {
+      const [x, y] = pt(i, 1);
+      return `<line class="hex-spoke" x1="${cx}" y1="${cy}" x2="${x.toFixed(1)}" y2="${y.toFixed(1)}"/>`;
+    }).join("");
+    const avgPoly = `<polygon class="hex-avg" points="${poly(axes.map(a => a.avg / 100))}"/>`;
+    const valPoly = `<polygon class="hex-val" points="${poly(axes.map(a => a.score / 100))}"/>`;
+    const dots = axes.map((a, i) => {
+      const [x, y] = pt(i, a.score / 100);
+      return `<circle class="hex-dot" cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="3.2"><title>${escapeHtml(a.label)}: ${escapeHtml(a.sub)}</title></circle>`;
+    }).join("");
+    const labels = axes.map((a, i) => {
+      const [x, y] = pt(i, 1.24);
+      const anchor = i === 0 || i === 3 ? "middle" : i < 3 ? "start" : "end";
+      const dy = i === 0 ? -4 : i === 3 ? 11 : 2;
+      const dx = i === 1 || i === 2 ? -2 : i === 4 || i === 5 ? 2 : 0;
+      return `<g class="hex-lbl" transform="translate(${(x + dx).toFixed(1)},${(y + dy).toFixed(1)})" text-anchor="${anchor}">
+        <text class="hex-axis-name" y="0">${escapeHtml(a.label)}</text>
+        <text class="hex-axis-val" y="13">${escapeHtml(a.sub)}</text>
+      </g>`;
+    }).join("");
+    return `<div class="hex-box">
+      <svg class="hex-svg" viewBox="0 0 296 268" role="img" aria-label="六维能力图">
+        ${rings}${spokes}${avgPoly}${valPoly}${dots}${labels}
+      </svg>
+      <div class="hex-legend">
+        <span><i class="lg-val"></i>当前表现</span>
+        <span><i class="lg-avg"></i>${escapeHtml(baselineLabel)}</span>
+      </div>
+    </div>`;
+  }
+
+  function renderFormSparkline(log) {
+    if (!log.length) return "";
+    const recent = log.slice(-10);
+    const w = 310, h = 58, padX = 14, padY = 10;
+    const minR = 0.55, maxR = 1.60;
+    const stepX = recent.length > 1 ? (w - padX * 2) / (recent.length - 1) : 0;
+    const yOf = val => h - padY - ((Math.max(minR, Math.min(maxR, val)) - minR) / (maxR - minR)) * (h - padY * 2);
+    const pts = recent.map((g, i) => ({ x: recent.length > 1 ? padX + i * stepX : w / 2, y: yOf(g.rix), g }));
+    const line = pts.map(p => `${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(" ");
+    const baseY = yOf(1.0);
+    const area = `${pts[0].x.toFixed(1)},${h - padY} ${line} ${pts.at(-1).x.toFixed(1)},${h - padY}`;
+    return `<svg class="form-spark" viewBox="0 0 ${w} ${h}" aria-label="近期单局 RIX 走势">
+      <line class="spark-mid" x1="${padX}" y1="${baseY.toFixed(1)}" x2="${w - padX}" y2="${baseY.toFixed(1)}"/>
+      <polygon class="spark-area" points="${area}"/>
+      <polyline class="spark-line" points="${line}"/>
+      ${pts.map(p => `<circle class="spark-dot ${p.g.won ? "win" : "loss"}" cx="${p.x.toFixed(1)}" cy="${p.y.toFixed(1)}" r="3.4"><title>vs ${escapeHtml(teams[p.g.opp]?.short || p.g.opp)} · ${escapeHtml(catalog.champions[p.g.champion]?.name || p.g.champion)} · ${p.g.k}-${p.g.d}-${p.g.a} · RIX ${p.g.rix.toFixed(2)}</title></circle>`).join("")}
+    </svg>`;
+  }
+
+  function renderPlayerSection(playerId, champScope = "all") {
+    const data = ensure("worlds-2026");
+    const p = data.players.get(String(playerId));
+    if (!p || !p.games) return "";
+
+    const recent10 = p.gameLog.slice(-10);
+    const rWins = recent10.filter(g => g.won).length;
+    const rRix = recent10.reduce((s, g) => s + g.rix, 0) / Math.max(1, recent10.length);
+    const rixDiff = rRix - p.rixRaw;
+
+    const recentChampMap = new Map();
+    for (const g of recent10) {
+      const c = recentChampMap.get(g.champion) || { id: g.champion, games: 0, wins: 0, k: 0, d: 0, a: 0, rixSum: 0 };
+      c.games++; if (g.won) c.wins++; c.k += g.k; c.d += g.d; c.a += g.a; c.rixSum += g.rix;
+      recentChampMap.set(g.champion, c);
+    }
+    const topRecentChamps = [...recentChampMap.values()].sort((a, b) => b.games - a.games || b.rixSum / b.games - a.rixSum / a.games).slice(0, 3);
+
+    const formTiles = recent10.map(g => {
+      const cname = catalog.champions[g.champion]?.name || g.champion;
+      const oppShort = teams[g.opp]?.short || g.opp;
+      return `<a class="form-tile ${g.won ? "win" : "loss"}" href="/matches/${encodeURIComponent(g.matchId)}?game=${g.gameNum}" title="vs ${escapeHtml(oppShort)} · ${escapeHtml(cname)} · ${g.k}-${g.d}-${g.a} · RIX ${g.rix.toFixed(2)}">${g.won ? "胜" : "负"}</a>`;
+    }).join("");
+
+    const kpiHtml = `<div class="an-kpi-strip">
+      <div><small>RIX 表现分 ${rixHelpBtn()}</small><strong class="${rixClass(p.rix)}">${p.rix.toFixed(2)}</strong></div>
+      <div><small>英雄标准分 (独立)</small><strong class="${p.heroStd >= 0.04 ? "pos" : p.heroStd <= -0.04 ? "neg" : ""}">${p.heroStd >= 0 ? "+" : ""}${p.heroStd.toFixed(2)}</strong></div>
+      <div><small>世界赛出场 / 胜率</small><strong>${p.games} 局 · <em class="${p.winRate >= 50 ? "pos" : "neg"}">${p.winRate.toFixed(0)}%</em></strong></div>
+      <div><small>场均 KDA</small><strong>${p.kdaVal.toFixed(2)}</strong></div>
+      <div><small>分均伤害 / 经济效率</small><strong>${Math.round(p.dpm)} · ${p.resEff.toFixed(2)}</strong></div>
+      <div><small>参团率</small><strong>${p.kpAvg.toFixed(1)}%</strong></div>
+    </div>`;
+
+    const radarAndForm = `<section class="panel an-panel">
+      <div class="panel-heading"><h2><span class="section-mark"></span>2026 世界赛 5+1 能力画像与近期发挥</h2><span class="muted small">RIX v1.2 · GPR 对手强度修正</span></div>
+      ${kpiHtml}
+      <div class="an-split-2">
+        <div class="an-col-hex">
+          ${renderHexRadar(p.radar, `世界赛${rolesCN[p.role] || ""}基准 (60)`)}
+        </div>
+        <div class="an-col-form">
+          <div class="an-subhead"><strong>近期发挥（近 ${recent10.length} 局）</strong><span class="muted">${rWins}胜 ${recent10.length - rWins}负</span></div>
+          <div class="form-tiles">${formTiles}</div>
+          <div class="form-spark-wrap">
+            <div class="spark-caption"><span>单局 RIX 走势（虚线 = 1.00）</span><span>近 ${recent10.length} 局均分 <b>${rRix.toFixed(2)}</b> <em class="${rixDiff >= 0 ? "pos" : "neg"}">${rixDiff >= 0 ? "↑" : "↓"}</em></span></div>
+            ${renderFormSparkline(recent10)}
+          </div>
+          <div class="an-subhead" style="margin-top:8px;"><strong>近期常用英雄</strong><span class="muted">近 ${recent10.length} 局</span></div>
+          <div class="recent-champ-list">
+            ${topRecentChamps.map(c => {
+              const wr = (c.wins * 100) / c.games;
+              const avgRix = c.rixSum / c.games;
+              return `<div class="rc-row">
+                <div class="rc-hero">${heroIcon(c.id)}<span>${escapeHtml(catalog.champions[c.id]?.name || c.id)}</span></div>
+                <span class="rc-g">${c.games} 局</span>
+                <b class="rc-wr ${wr >= 50 ? "pos" : "neg"}">${wr.toFixed(0)}%</b>
+                <span class="rc-kda">RIX <b class="${rixClass(avgRix)}">${avgRix.toFixed(2)}</b></span>
+              </div>`;
+            }).join("")}
+          </div>
+        </div>
+      </div>
+    </section>`;
+
+    return radarAndForm + renderPlayerChampMatrix(playerId, champScope, "games", "desc");
+  }
+
+  function renderPlayerChampMatrix(playerId, scope = "all", sortCol = "games", sortDir = "desc") {
+    const data = ensure("worlds-2026");
+    const p = data.players.get(String(playerId));
+    if (!p) return "";
+
+    let list;
+    if (scope === "recent") {
+      const m = new Map();
+      for (const g of p.gameLog.slice(-8)) {
+        const pc = m.get(g.champion) || { id: g.champion, games: 0, wins: 0, k: 0, d: 0, a: 0, mins: 0, cs: 0, dmg: 0, gold: 0, rixSum: 0, extGames: 0, lastMatchId: g.matchId, lastGameNum: g.gameNum };
+        pc.games++; if (g.won) pc.wins++;
+        pc.k += g.k; pc.d += g.d; pc.a += g.a; pc.mins += g.mins; pc.rixSum += g.rix;
+        pc.lastMatchId = g.matchId; pc.lastGameNum = g.gameNum;
+        if (g.cs != null) { pc.extGames++; pc.cs += g.cs; pc.dmg += g.dmg || 0; pc.gold += g.gold || 0; }
+        m.set(g.champion, pc);
+      }
+      list = [...m.values()];
+    } else {
+      list = [...p.champs.values()];
+    }
+    const enriched = list.map(c => ({
+      ...c,
+      wr: (c.wins * 100) / c.games,
+      kda: (c.k + c.a) / Math.max(1, c.d),
+      csm: c.extGames ? c.cs / c.mins : 0,
+      dpm: c.extGames ? c.dmg / c.mins : 0,
+      rix: c.rixSum / c.games,
+    }));
+    const dir = sortDir === "asc" ? 1 : -1;
+    enriched.sort((a, b) => (a[sortCol] - b[sortCol]) * dir || b.games - a.games);
+    const maxG = Math.max(1, Math.max(...enriched.map(x => x.games)));
+
+    const thSort = (col, label, cls = "") => {
+      const active = sortCol === col;
+      const nextDir = active && sortDir === "desc" ? "asc" : "desc";
+      const arrow = active ? (sortDir === "desc" ? " ▾" : " ▴") : " ⇅";
+      return `<th class="sortable ${active ? "sorted" : ""} ${cls}" data-pcm-pid="${escapeHtml(playerId)}" data-pcm-scope="${scope}" data-pcm-sort="${col}" data-pcm-dir="${nextDir}">${label}<span class="sort-arrow">${arrow}</span></th>`;
+    };
+
+    return `<section id="player-champ-matrix" class="panel an-panel">
+      <div class="panel-heading">
+        <h2><span class="section-mark"></span>英雄池矩阵 · ${enriched.length} 英雄</h2>
+        <div class="an-tabs">
+          <button type="button" class="an-tab ${scope === "all" ? "active" : ""}" data-pcm-pid="${escapeHtml(playerId)}" data-pcm-scope="all" data-pcm-sort="${sortCol}" data-pcm-dir="${sortDir}">世界赛全部（${p.games}局）</button>
+          <button type="button" class="an-tab ${scope === "recent" ? "active" : ""}" data-pcm-pid="${escapeHtml(playerId)}" data-pcm-scope="recent" data-pcm-sort="${sortCol}" data-pcm-dir="${sortDir}">近期英雄（近8局）</button>
+        </div>
+      </div>
+      <div class="an-table-wrap">
+        <table class="an-matrix-table">
+          <thead>
+            <tr>
+              <th class="col-hero">英雄</th>
+              ${thSort("games", "出场分布", "col-bar")}
+              <th>胜 / 负</th>
+              ${thSort("wr", "胜率")}
+              ${thSort("rix", "RIX")}
+              ${thSort("kda", "场均 K-D-A")}
+              ${thSort("dpm", "分均伤害")}
+              <th>最近对局</th>
+            </tr>
+          </thead>
+          <tbody>
+            ${enriched.map(c => {
+              const pct = Math.round((c.games * 100) / maxG);
+              return `<tr>
+                <td class="col-hero"><div class="hero-cell">${heroIcon(c.id)}<strong>${escapeHtml(catalog.champions[c.id]?.name || c.id)}</strong></div></td>
+                <td class="col-bar"><div class="bar-track"><i class="bar-fill" style="width:${pct}%"></i><span>${c.games} 局</span></div></td>
+                <td class="num">${c.wins} - ${c.games - c.wins}</td>
+                <td class="num"><b class="${c.wr >= 50 ? "pos" : "neg"}">${c.wr.toFixed(0)}%</b></td>
+                <td class="num"><b class="${rixClass(c.rix)}">${c.rix.toFixed(2)}</b></td>
+                <td class="num">${(c.k / c.games).toFixed(1)}-${(c.d / c.games).toFixed(1)}-${(c.a / c.games).toFixed(1)}</td>
+                <td class="num">${c.extGames ? Math.round(c.dpm) : "—"}</td>
+                <td class="num"><a class="mini-go" href="/matches/${encodeURIComponent(c.lastMatchId)}?game=${c.lastGameNum}">查看 →</a></td>
+              </tr>`;
+            }).join("")}
+          </tbody>
+        </table>
+      </div>
+    </section>`;
+  }
+
+  function renderTeamSection(teamId) {
+    const data = ensure("worlds-2026");
+    const t = data.teams.get(teamId);
+    if (!t || !t.games) return "";
+
+    const roleOrder = ["top", "jungle", "mid", "bot", "support"];
+    const pDetails = catalog?.player_details || {};
+    const rosterList = [...t.playerTotals.values()]
+      .sort((a, b) => roleOrder.indexOf(a.role) - roleOrder.indexOf(b.role) || b.games - a.games);
+    const starters = roleOrder.map(r => rosterList.find(x => x.role === r)).filter(Boolean);
+
+    const starterCards = starters.map(pl => {
+      const photo = pDetails[pl.pid]?.photo || "/rftv-preview/assets/player-placeholder.svg";
+      const topChamp = Object.entries(pl.champs).sort((a, b) => b[1] - a[1])[0]?.[0];
+      const pStats = data.players.get(pl.pid);
+      const href = String(pl.pid).startsWith("name:") ? "" : ` href="/players/${encodeURIComponent(pl.pid)}"`;
+      const tag = href ? "a" : "div";
+      return `<${tag}${href} class="team-starter-card" title="${escapeHtml(`${rolesCN[pl.role]} · ${pl.name}`)}">
+        <span class="ts-role">${rolesCN[pl.role]}${pStats ? ` · RIX ${pStats.rix.toFixed(2)}` : ""}</span>
+        <img class="ts-photo" src="${escapeHtml(photo)}" alt="${escapeHtml(pl.name)}" loading="lazy" onerror="this.src='/rftv-preview/assets/player-placeholder.svg'">
+        <div class="ts-bot">
+          <strong>${escapeHtml(pl.name)}</strong>
+          ${topChamp ? `<span class="ts-champ">${heroIcon(topChamp)}<em>${escapeHtml(catalog.champions[topChamp]?.name || topChamp)}</em></span>` : ""}
+        </div>
+      </${tag}>`;
+    }).join("");
+
+    const shareRows = starters.map(pl => {
+      const dmgPct = pl.teamDmg ? (pl.dmg * 100) / pl.teamDmg : 0;
+      const goldPct = pl.teamGold ? (pl.gold * 100) / pl.teamGold : 0;
+      return `<div class="share-row">
+        <div class="share-who"><span class="share-role">${rolesCN[pl.role]}</span><strong>${escapeHtml(pl.name)}</strong></div>
+        <div class="share-bars">
+          <div class="sb-line"><span class="sb-lbl">伤害</span><div class="sb-track"><i class="sb-dmg" style="width:${Math.min(100, dmgPct * 2.5).toFixed(1)}%"></i></div><b>${dmgPct.toFixed(1)}%</b></div>
+          <div class="sb-line"><span class="sb-lbl">经济</span><div class="sb-track"><i class="sb-gold" style="width:${Math.min(100, goldPct * 2.5).toFixed(1)}%"></i></div><b>${goldPct.toFixed(1)}%</b></div>
+        </div>
+      </div>`;
+    }).join("");
+
+    const topTeamChamps = [...t.champTotals.values()].sort((a, b) => b.games - a.games || b.wins - a.wins).slice(0, 8);
+    const blueWr = t.blueGames ? (t.blueWins * 100) / t.blueGames : 0;
+    const redWr = t.redGames ? (t.redWins * 100) / t.redGames : 0;
+    const wr = (t.wins * 100) / t.games;
+
+    return `<section class="panel an-panel">
+      <div class="panel-heading"><h2><span class="section-mark"></span>2026 世界赛首发阵容</h2><span class="muted small">顶部标注 RIX 表现分 · 点击看个人画像</span></div>
+      <div class="team-starters-grid">${starterCards}</div>
+    </section>
+    <section class="panel an-panel">
+      <div class="panel-heading"><h2><span class="section-mark"></span>战队六维风格与资源分配</h2><span class="muted small">2026 世界赛 ${t.games} 局真实统计</span></div>
+      <div class="an-kpi-strip">
+        <div><small>世界赛总战绩</small><strong class="${wr >= 50 ? "pos" : "neg"}">${t.wins}胜 ${t.games - t.wins}负 (${wr.toFixed(1)}%)</strong></div>
+        <div><small>蓝方胜率</small><strong>${t.blueGames ? `${blueWr.toFixed(0)}% (${t.blueWins}/${t.blueGames})` : "—"}</strong></div>
+        <div><small>红方胜率</small><strong>${t.redGames ? `${redWr.toFixed(0)}% (${t.redWins}/${t.redGames})` : "—"}</strong></div>
+        <div><small>场均时长</small><strong>${Math.floor(t.avgMins)}:${String(Math.round((t.avgMins % 1) * 60)).padStart(2, "0")}</strong></div>
+        <div><small>场均击杀</small><strong>${t.killsPg.toFixed(1)}</strong></div>
+        <div><small>场均推塔</small><strong>${t.towersPg.toFixed(1)}</strong></div>
+      </div>
+      <div class="an-split-2">
+        <div class="an-col-hex">
+          ${renderHexRadar(t.radar, `世界赛 ${data.teams.size} 队均值`)}
+        </div>
+        <div class="an-col-form">
+          <div class="an-subhead"><strong>队内资源分配（伤害占比 vs 经济占比）</strong><span class="muted">识别核心输出位</span></div>
+          <div class="share-list">${shareRows}</div>
+          <div class="an-subhead" style="margin-top:10px;"><strong>战队招牌英雄（前 8）</strong></div>
+          <div class="team-champ-pills">
+            ${topTeamChamps.map(c => {
+              const cwr = (c.wins * 100) / c.games;
+              return `<span class="tc-pill">${heroIcon(c.id)}<b>${escapeHtml(catalog.champions[c.id]?.name || c.id)}</b><small>${c.games}局 · <em class="${cwr >= 50 ? "pos" : "neg"}">${cwr.toFixed(0)}%</em></small></span>`;
+            }).join("")}
+          </div>
+        </div>
+      </div>
+    </section>`;
+  }
+
+  function renderWorldsEventStats(roleFilter = "all", sortCol = "bpRate", sortDir = "desc", leaderMetric = "rix") {
+    const data = ensure("worlds-2026");
+    if (!data.totalGames) return panel("赛事数据", emptyState("暂无小局数据"));
+
+    const macro = `<section class="panel an-panel">
+      <div class="panel-heading"><h2><span class="section-mark"></span>2026 世界赛版本生态大盘</h2><span class="muted small">覆盖全部 ${data.totalGames} 局真实计分板与 BP</span></div>
+      <div class="an-kpi-strip">
+        <div><small>总对局数</small><strong>${data.totalGames} 局</strong></div>
+        <div><small>蓝方 / 红方胜率</small><strong><em class="blue-txt">${data.blueWinRate.toFixed(1)}%</em> / <em class="red-txt">${(100 - data.blueWinRate).toFixed(1)}%</em></strong></div>
+        <div><small>平均时长</small><strong>${data.avgDuration}</strong></div>
+        <div><small>场均总击杀</small><strong>${data.avgKills}</strong></div>
+        <div><small>登场英雄数</small><strong>${data.distinctChamps} 位</strong></div>
+        <div><small>最长 / 最短对局</small><strong>${data.longestGame?.duration || "—"} / ${data.shortestGame?.duration || "—"}</strong></div>
+      </div>
+    </section>`;
+
+    let champList;
+    if (roleFilter === "all") {
+      champList = [...data.champs.values()].map(c => ({
+        ...c,
+        bpRate: ((c.pick + c.ban) * 100) / data.totalGames,
+        winRate: c.pick ? (c.wins * 100) / c.pick : -1,
+        blueWr: c.bluePicks ? (c.blueWins * 100) / c.bluePicks : -1,
+        redWr: c.redPicks ? (c.redWins * 100) / c.redPicks : -1,
+        kda: c.pick ? (c.k + c.a) / Math.max(1, c.d) : -1,
+      }));
+    } else {
+      const rMap = data.roleChamps.get(roleFilter) || new Map();
+      champList = [...rMap.values()].map(c => {
+        const g = data.champs.get(c.id) || { ban: 0, bluePicks: 0, blueWins: 0, redPicks: 0, redWins: 0 };
+        return {
+          ...c, ban: g.ban,
+          bluePicks: g.bluePicks, blueWins: g.blueWins, redPicks: g.redPicks, redWins: g.redWins,
+          bpRate: (c.pick * 100) / data.totalGames,
+          winRate: c.pick ? (c.wins * 100) / c.pick : -1,
+          blueWr: g.bluePicks ? (g.blueWins * 100) / g.bluePicks : -1,
+          redWr: g.redPicks ? (g.redWins * 100) / g.redPicks : -1,
+          kda: c.pick ? (c.k + c.a) / Math.max(1, c.d) : -1,
+        };
+      });
+    }
+
+    const dir = sortDir === "asc" ? 1 : -1;
+    champList.sort((a, b) => {
+      if (["winRate", "blueWr", "redWr", "kda"].includes(sortCol)) {
+        const aOk = a[sortCol] >= 0 ? 1 : 0, bOk = b[sortCol] >= 0 ? 1 : 0;
+        if (aOk !== bOk) return bOk - aOk;
+      }
+      return (a[sortCol] - b[sortCol]) * dir || b.pick - a.pick;
+    });
+    const topChamps = champList.slice(0, 24);
+
+    const roleTabs = [["all", "全部"], ["top", "上单"], ["jungle", "打野"], ["mid", "中单"], ["bot", "下路"], ["support", "辅助"]];
+    const thSort = (col, label, cls = "") => {
+      const active = sortCol === col;
+      const nextDir = active && sortDir === "desc" ? "asc" : "desc";
+      const arrow = active ? (sortDir === "desc" ? " ▾" : " ▴") : " ⇅";
+      return `<th class="sortable ${active ? "sorted" : ""} ${cls}" data-ev-role="${roleFilter}" data-ev-sort="${col}" data-ev-dir="${nextDir}" data-ev-leader="${leaderMetric}" title="点击按${label}排序">${label}<span class="sort-arrow">${arrow}</span></th>`;
+    };
+
+    const champPanel = `<section id="worlds-champ-eco" class="panel an-panel">
+      <div class="panel-heading">
+        <h2><span class="section-mark"></span>英雄生态分析（前 24 · 点击列头排序）</h2>
+        <div class="an-tabs">${roleTabs.map(([k, lbl]) => `<button type="button" class="an-tab ${roleFilter === k ? "active" : ""}" data-ev-role="${k}" data-ev-sort="${sortCol}" data-ev-dir="${sortDir}" data-ev-leader="${leaderMetric}">${lbl}</button>`).join("")}</div>
+      </div>
+      <div class="an-table-wrap">
+        <table class="an-matrix-table">
+          <thead>
+            <tr>
+              <th class="col-hero">英雄</th>
+              ${thSort("bpRate", roleFilter === "all" ? "BP 率" : "分路出场率", "col-bar")}
+              ${thSort("pick", "选用")}
+              ${thSort("ban", "禁用")}
+              ${thSort("winRate", "总胜率")}
+              ${thSort("blueWr", "蓝方胜率")}
+              ${thSort("redWr", "红方胜率")}
+              ${thSort("kda", "平均 KDA")}
+            </tr>
+          </thead>
+          <tbody>
+            ${topChamps.map(c => {
+              const wrTxt = c.pick ? `<b class="${c.winRate >= 50 ? "pos" : "neg"}">${c.winRate.toFixed(1)}%</b>` : `<span class="muted">—</span>`;
+              const bWr = c.bluePicks ? `${c.blueWr.toFixed(0)}% <small class="muted">(${c.bluePicks})</small>` : "—";
+              const rWr = c.redPicks ? `${c.redWr.toFixed(0)}% <small class="muted">(${c.redPicks})</small>` : "—";
+              return `<tr>
+                <td class="col-hero"><div class="hero-cell">${heroIcon(c.id)}<strong>${escapeHtml(catalog.champions[c.id]?.name || c.id)}</strong></div></td>
+                <td class="col-bar"><div class="bar-track"><i class="bar-fill" style="width:${Math.min(100, c.bpRate).toFixed(1)}%"></i><span>${c.bpRate.toFixed(1)}%</span></div></td>
+                <td class="num">${c.pick}</td>
+                <td class="num muted">${c.ban}</td>
+                <td class="num">${wrTxt}</td>
+                <td class="num">${bWr}</td>
+                <td class="num">${rWr}</td>
+                <td class="num">${c.pick ? c.kda.toFixed(2) : "—"}</td>
+              </tr>`;
+            }).join("")}
+          </tbody>
+        </table>
+      </div>
+    </section>`;
+
+    const leaderDefs = [
+      ["rix", "RIX 表现分", p => p.rix.toFixed(2), p => p.rix],
+      ["combat", "作战", p => `${p.dims.combat} 分`, p => p.dims.combat],
+      ["efficiency", "资源效率", p => `${p.dims.efficiency} 分`, p => p.dims.efficiency],
+      ["matchup", "对位压制", p => `${p.dims.matchup} 分`, p => p.dims.matchup],
+      ["utility", "功能参与", p => `${p.dims.utility} 分`, p => p.dims.utility],
+      ["impact", "战局影响", p => `${p.dims.impact} 分`, p => p.dims.impact],
+      ["dpm", "分均伤害", p => `${Math.round(p.dpm)} /m`, p => p.dpm],
+    ];
+    const activeDef = leaderDefs.find(d => d[0] === leaderMetric) || leaderDefs[0];
+    const eligible = [...data.players.values()].filter(p => p.games >= 4 && p.extGames > 0);
+    eligible.sort((a, b) => activeDef[3](b) - activeDef[3](a));
+    const top15 = eligible.slice(0, 15);
+    const maxVal = Math.max(0.01, activeDef[3](top15[0] || { rix: 1, dims: { combat: 1, efficiency: 1, matchup: 1, utility: 1, impact: 1 }, dpm: 1 }));
+
+    const leaderPanel = `<section id="worlds-player-leaders" class="panel an-panel">
+      <div class="panel-heading">
+        <h2><span class="section-mark"></span>世界赛选手 RIX 5+1 榜单（≥4 局） ${rixHelpBtn()}</h2>
+        <div class="an-tabs">${leaderDefs.map(([k, lbl]) => `<button type="button" class="an-tab ${leaderMetric === k ? "active" : ""}" data-ev-role="${roleFilter}" data-ev-sort="${sortCol}" data-ev-dir="${sortDir}" data-ev-leader="${k}">${lbl}</button>`).join("")}</div>
+      </div>
+      <div class="an-table-wrap">
+        <table class="an-matrix-table">
+          <thead>
+            <tr>
+              <th style="width:40px">#</th>
+              <th class="col-hero">选手</th>
+              <th>战队</th>
+              <th>位置</th>
+              <th>出场 / 胜率</th>
+              <th>英雄标准分</th>
+              <th class="col-bar">${activeDef[1]}</th>
+            </tr>
+          </thead>
+          <tbody>
+            ${top15.map((p, idx) => {
+              const pct = Math.round((activeDef[3](p) * 100) / maxVal);
+              const href = String(p.pid).startsWith("name:") ? "" : `/players/${encodeURIComponent(p.pid)}`;
+              const hCls = p.heroStd >= 0.04 ? "pos" : p.heroStd <= -0.04 ? "neg" : "muted";
+              return `<tr>
+                <td class="num"><b class="${idx < 3 ? "top-rank" : "muted"}">${idx + 1}</b></td>
+                <td class="col-hero">${href ? `<a class="lb-player" href="${href}">${escapeHtml(p.name)}</a>` : `<strong>${escapeHtml(p.name)}</strong>`}</td>
+                <td class="num">${teamLink(p.team)}</td>
+                <td class="num muted">${rolesCN[p.role] || ""}</td>
+                <td class="num">${p.games}局 · <b class="${p.winRate >= 50 ? "pos" : "neg"}">${p.winRate.toFixed(0)}%</b></td>
+                <td class="num"><b class="${hCls}">${p.heroStd >= 0 ? "+" : ""}${p.heroStd.toFixed(2)}</b></td>
+                <td class="col-bar"><div class="bar-track"><i class="bar-fill" style="width:${pct}%"></i><span><b>${activeDef[2](p)}</b></span></div></td>
+              </tr>`;
+            }).join("")}
+          </tbody>
+        </table>
+      </div>
+    </section>`;
+
+    const byTeam = [...data.teams.values()].sort((a, b) => b.wins / b.games - a.wins / a.games || b.wins - a.wins);
+    const teamPanel = `<section class="panel an-panel">
+      <div class="panel-heading"><h2><span class="section-mark"></span>战队数据总览（点队名看六角图）</h2><span class="muted small">${byTeam.length} 支参赛队</span></div>
+      <div class="an-table-wrap">
+        <table class="an-matrix-table">
+          <thead>
+            <tr>
+              <th class="col-hero">战队</th>
+              <th>胜 / 负</th>
+              <th>胜率</th>
+              <th>场均击杀</th>
+              <th>场均推塔</th>
+              <th>场均小龙</th>
+              <th>场均大龙</th>
+              <th>场均时长</th>
+            </tr>
+          </thead>
+          <tbody>
+            ${byTeam.map(t => {
+              const wr = (t.wins * 100) / t.games;
+              return `<tr>
+                <td class="col-hero">${teamLink(t.id)}</td>
+                <td class="num">${t.wins} - ${t.games - t.wins}</td>
+                <td class="num"><b class="${wr >= 50 ? "pos" : "neg"}">${wr.toFixed(1)}%</b></td>
+                <td class="num">${t.killsPg.toFixed(1)}</td>
+                <td class="num">${t.towersPg.toFixed(1)}</td>
+                <td class="num">${t.dragonsPg.toFixed(1)}</td>
+                <td class="num">${t.baronsPg.toFixed(2)}</td>
+                <td class="num muted">${Math.floor(t.avgMins)}:${String(Math.round((t.avgMins % 1) * 60)).padStart(2, "0")}</td>
+              </tr>`;
+            }).join("")}
+          </tbody>
+        </table>
+      </div>
+    </section>`;
+
+    return `<div id="worlds-stats-root" class="an-event-stack">${macro}${champPanel}${leaderPanel}${teamPanel}</div>`;
+  }
+
+  function renderWorldsOverviewTeaser() {
+    const data = ensure("worlds-2026");
+    if (!data.totalGames) return "";
+    const top6 = [...data.champs.values()]
+      .map(c => ({ ...c, bp: ((c.pick + c.ban) * 100) / data.totalGames, wr: c.pick ? (c.wins * 100) / c.pick : 0 }))
+      .sort((a, b) => b.bp - a.bp)
+      .slice(0, 6);
+    return `<section class="panel an-panel">
+      <div class="panel-heading"><h2><span class="section-mark"></span>版本英雄生态快览 · ${data.totalGames} 局</h2><a href="/events/worlds-2026?tab=stats">查看完整生态与 RIX 榜单 →</a></div>
+      <div class="eco-teaser-grid">
+        ${top6.map(c => `<div class="eco-t-card">
+          ${heroIcon(c.id)}
+          <div class="eco-t-info">
+            <strong>${escapeHtml(catalog.champions[c.id]?.name || c.id)}</strong>
+            <small>BP <b>${c.bp.toFixed(0)}%</b> · ${c.pick}选 ${c.ban}禁 · 胜率 <em class="${c.wr >= 50 ? "pos" : "neg"}">${c.pick ? c.wr.toFixed(0) + "%" : "—"}</em></small>
+          </div>
+        </div>`).join("")}
+      </div>
+    </section>`;
+  }
+
+  /**
+   * Homepage Left Rail: Real Worlds 2026 RIX Top 5 Mini Leaderboard
+   */
+  function renderHomeRixWidget() {
+    const data = ensure("worlds-2026");
+    const top5 = [...data.players.values()]
+      .filter(p => p.games >= 4 && p.extGames > 0)
+      .sort((a, b) => b.rix - a.rix)
+      .slice(0, 5);
+    if (!top5.length) return "";
+    return `<div class="rank-list rix-home-list">${top5.map((p, idx) => {
+      const href = String(p.pid).startsWith("name:") ? "/events/worlds-2026?tab=stats" : `/players/${encodeURIComponent(p.pid)}`;
+      return `<a href="${href}" class="rank-line">
+        <b>${idx + 1}</b>${emblem(p.team)}<strong>${escapeHtml(p.name)}</strong><span>${rolesCN[p.role] || ""}</span><em class="${rixClass(p.rix)}">${p.rix.toFixed(2)}</em>
+      </a>`;
+    }).join("")}</div>
+    <div class="module-end rix-home-foot"><a href="/events/worlds-2026?tab=stats">查看 95 名选手完整 RIX 榜 →</a>${rixHelpBtn()}</div>`;
+  }
+
+  /**
+   * Global Instant Search Dropdown (Teams + Worlds Players w/ RIX + Champions)
+   */
+  function initGlobalSearch() {
+    const form = document.querySelector(".quick-search");
+    const input = form?.querySelector('input[name="q"]');
+    if (!form || !input || form.dataset.instantBound) return;
+    form.dataset.instantBound = "1";
+
+    const drop = document.createElement("div");
+    drop.className = "search-drop";
+    drop.hidden = true;
+    form.appendChild(drop);
+
+    let activeIdx = -1;
+    const hide = () => { drop.hidden = true; activeIdx = -1; };
+
+    const update = () => {
+      if (!catalog) return hide();
+      const q = input.value.trim().toLowerCase();
+      if (!q) return hide();
+      const data = ensure("worlds-2026");
+      const pDetails = catalog.player_details || {};
+
+      const matchedTeams = Object.values(teams || {})
+        .filter(t => !t.demo && (t.short.toLowerCase().includes(q) || t.name.toLowerCase().includes(q) || t.id.includes(q)))
+        .slice(0, 3);
+
+      const matchedPlayers = [...data.players.values()]
+        .filter(p => p.name.toLowerCase().includes(q) || (teams[p.team]?.short || "").toLowerCase().includes(q))
+        .sort((a, b) => (a.name.toLowerCase().startsWith(q) ? -1 : 1) - (b.name.toLowerCase().startsWith(q) ? -1 : 1) || b.rix - a.rix)
+        .slice(0, 5);
+
+      const matchedChamps = Object.entries(catalog.champions || {})
+        .filter(([id, c]) => id.toLowerCase().includes(q) || (c.name || "").toLowerCase().includes(q))
+        .slice(0, 3);
+
+      let html = "";
+      if (matchedTeams.length) {
+        html += `<div class="sd-group">战队</div>` + matchedTeams.map(t =>
+          `<a class="sd-item" href="/teams/${encodeURIComponent(t.id)}">${emblem(t.id)}<span class="sd-main"><b>${escapeHtml(t.short)}</b><small>${escapeHtml(t.name)}</small></span><span class="sd-meta">战队</span></a>`
+        ).join("");
+      }
+      if (matchedPlayers.length) {
+        html += `<div class="sd-group">选手（2026 世界赛）</div>` + matchedPlayers.map(p => {
+          const href = String(p.pid).startsWith("name:") ? `/players?q=${encodeURIComponent(p.name)}` : `/players/${encodeURIComponent(p.pid)}`;
+          const ph = pDetails[p.pid]?.photo;
+          const thumb = ph ? `<img class="sd-thumb" src="${escapeHtml(ph)}" alt="">` : `<span class="sd-thumb mono">${escapeHtml(p.name.slice(0, 2))}</span>`;
+          return `<a class="sd-item" href="${href}">${thumb}<span class="sd-main"><b>${escapeHtml(p.name)}</b><small>${escapeHtml(teams[p.team]?.short || "")} · ${rolesCN[p.role] || ""}</small></span><span class="sd-rix ${rixClass(p.rix)}">RIX ${p.rix.toFixed(2)}</span></a>`;
+        }).join("");
+      }
+      if (matchedChamps.length) {
+        html += `<div class="sd-group">英雄</div>` + matchedChamps.map(([cid, c]) => {
+          const chStat = data.champs.get(cid);
+          const bp = chStat && data.totalGames ? `BP ${(((chStat.pick + chStat.ban) * 100) / data.totalGames).toFixed(0)}%` : "世界赛生态";
+          return `<a class="sd-item" href="/events/worlds-2026?tab=stats">${heroIcon(cid)}<span class="sd-main"><b>${escapeHtml(c.name)}</b><small>${escapeHtml(cid)}</small></span><span class="sd-meta">${bp}</span></a>`;
+        }).join("");
+      }
+      if (!html) {
+        html = `<a class="sd-item" href="/players?q=${encodeURIComponent(input.value.trim())}"><span class="sd-main"><b>搜索全部选手库 “${escapeHtml(input.value.trim())}”</b></span><span class="sd-meta">回车 →</span></a>`;
+      }
+      drop.innerHTML = html;
+      drop.hidden = false;
+      activeIdx = -1;
+    };
+
+    input.addEventListener("input", update);
+    input.addEventListener("focus", update);
+    input.addEventListener("keydown", e => {
+      if (drop.hidden) return;
+      const items = [...drop.querySelectorAll(".sd-item")];
+      if (!items.length) return;
+      if (e.key === "ArrowDown") {
+        e.preventDefault();
+        activeIdx = (activeIdx + 1) % items.length;
+        items.forEach((el, i) => el.classList.toggle("active", i === activeIdx));
+      } else if (e.key === "ArrowUp") {
+        e.preventDefault();
+        activeIdx = (activeIdx - 1 + items.length) % items.length;
+        items.forEach((el, i) => el.classList.toggle("active", i === activeIdx));
+      } else if (e.key === "Enter" && activeIdx >= 0) {
+        e.preventDefault();
+        items[activeIdx].click();
+        hide();
+      } else if (e.key === "Escape") {
+        hide();
+      }
+    });
+    drop.addEventListener("click", () => hide());
+    document.addEventListener("click", e => {
+      if (!form.contains(e.target)) hide();
+    });
+  }
+
+  // Global interactive listeners
+  document.addEventListener("click", e => {
+    if (e.target.closest("[data-rix-help]")) {
+      e.preventDefault();
+      e.stopPropagation();
+      openRixModal();
+      return;
+    }
+    if (e.target.closest("[data-rix-close]") || e.target.id === "rix-info-modal") {
+      const m = document.getElementById("rix-info-modal");
+      if (m) m.hidden = true;
+      return;
+    }
+    const pcm = e.target.closest("[data-pcm-pid]");
+    if (pcm) {
+      const el = document.getElementById("player-champ-matrix");
+      if (el) el.outerHTML = renderPlayerChampMatrix(pcm.dataset.pcmPid, pcm.dataset.pcmScope, pcm.dataset.pcmSort || "games", pcm.dataset.pcmDir || "desc");
+      return;
+    }
+    const evBtn = e.target.closest("[data-ev-role]");
+    if (evBtn) {
+      const root = document.getElementById("worlds-stats-root");
+      if (root) {
+        root.outerHTML = renderWorldsEventStats(evBtn.dataset.evRole, evBtn.dataset.evSort || "bpRate", evBtn.dataset.evDir || "desc", evBtn.dataset.evLeader || "rix");
+      }
+      return;
+    }
+    const duelBtn = e.target.closest("[data-duel-role]");
+    if (duelBtn) {
+      const match = catalog?.matches?.find(m => m.id === duelBtn.dataset.duelMatch);
+      const game = match?.games?.find(g => String(g.number) === String(duelBtn.dataset.duelGame));
+      const el = document.getElementById("match-duel-panel");
+      if (match && game && el) el.outerHTML = renderMatchDuelPanel(match, game, duelBtn.dataset.duelRole);
+      return;
+    }
+    const rixRowBtn = e.target.closest("[data-rix-expand]");
+    if (rixRowBtn) {
+      const targetId = rixRowBtn.dataset.rixExpand;
+      const subRow = document.getElementById(targetId);
+      if (subRow) subRow.hidden = !subRow.hidden;
+    }
+  });
+  document.addEventListener("keydown", e => {
+    if (e.key === "Escape") {
+      const m = document.getElementById("rix-info-modal");
+      if (m) m.hidden = true;
+    }
+  });
+  
+
+  return {
+    ensure,
+    getGamePlayerRating,
+    isGameMvp,
+    rixClass,
+    rixHelpBtn,
+    DIM_NAMES,
+    DIM_LABELS,
+    renderObjectivesStrip,
+    renderMatchDuelPanel,
+    renderPlayerSection,
+    renderTeamSection,
+    renderWorldsEventStats,
+    renderWorldsOverviewTeaser,
+    renderHomeRixWidget,
+    initGlobalSearch,
+  };
+})();

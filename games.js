@@ -230,7 +230,7 @@ function gmSubNav(active) {
   const items = [
     ["hub", "/games", "小游戏大厅"],
     ["guess", "/games/guess", "猜选手"],
-    ["bp", "/games/bp", "无畏征召 BP"],
+    ["bp", "/games/bp", "无畏征召 BP"],["sim","/games/sim","BP 模拟器"],
   ];
   return `<nav class="games-subnav" aria-label="小游戏栏目">
     <div class="games-tabs">
@@ -261,7 +261,7 @@ function gamesPage(subPath = "") {
     renderGamesHub();
   } else if (seg === "guess") {
     ensureGamePlayers(renderGuessGame);
-  } else if (seg === "bp") {
+  } else if (seg === "sim") { bpSimPage(); } else if (seg === "bp") {
     renderClassicBpGame();
   } else {
     notFound();
@@ -519,17 +519,17 @@ function renderGuessGame() {
     const c = guessCompare(g, target);
     return `<div class="guess-row">
       <div class="guess-cell player">${gmPhotoHtml(g)}<div class="gp-meta"><strong>${escapeHtml(g.ign)}</strong><small>${escapeHtml(g.realName || (g.inWorlds ? "2026 世界赛" : "知名职业选手"))}</small></div></div>
-      <div class="guess-cell ${c.role.state}"><span>${escapeHtml(GM_ROLE_CN[g.role] || "—")}</span>${c.role.note ? `<small>${escapeHtml(c.role.note)}</small>` : ""}</div>
-      <div class="guess-cell ${c.country.state}"><span>${escapeHtml(g.countryZh)}</span>${c.country.note ? `<small>${escapeHtml(c.country.note)}</small>` : ""}</div>
-      <div class="guess-cell ${c.team.state}"><span class="team-inline">${g.teamObj ? emblem(g.teamObj.id) : ""}${escapeHtml(g.teamShort)}</span>${c.team.note ? `<small>${escapeHtml(c.team.note)}</small>` : ""}</div>
-      <div class="guess-cell ${c.age.state}"><span>${g.age !== null ? g.age + " 岁" : "—"}${c.age.arrow ? `<span class="guess-arrow">${c.age.arrow}</span>` : ""}</span>${g.birthDate ? `<small>${escapeHtml(g.birthDate.slice(0, 4))} 年生</small>` : ""}</div>
-      <div class="guess-cell ${c.worlds.state}"><span>${g.worldsCount} 冠${c.worlds.arrow ? `<span class="guess-arrow">${c.worlds.arrow}</span>` : ""}</span>${g.worldYears.length ? `<small>${escapeHtml(g.worldYears.slice(-3).join("/"))}</small>` : ""}</div>
+      <div class="guess-cell ${c.role.state}" data-label="位置"><span>${escapeHtml(GM_ROLE_CN[g.role] || "—")}</span>${c.role.note ? `<small>${escapeHtml(c.role.note)}</small>` : ""}</div>
+      <div class="guess-cell ${c.country.state}" data-label="国籍 / 地区"><span>${escapeHtml(g.countryZh)}</span>${c.country.note ? `<small>${escapeHtml(c.country.note)}</small>` : ""}</div>
+      <div class="guess-cell ${c.team.state}" data-label="战队"><span class="team-inline">${g.teamObj ? emblem(g.teamObj.id) : ""}${escapeHtml(g.teamShort)}</span>${c.team.note ? `<small>${escapeHtml(c.team.note)}</small>` : ""}</div>
+      <div class="guess-cell ${c.age.state}" data-label="年龄"><span>${g.age !== null ? g.age + " 岁" : "—"}${c.age.arrow ? `<span class="guess-arrow">${c.age.arrow}</span>` : ""}</span>${g.birthDate ? `<small>${escapeHtml(g.birthDate.slice(0, 4))} 年生</small>` : ""}</div>
+      <div class="guess-cell ${c.worlds.state}" data-label="S 赛冠军"><span>${g.worldsCount} 冠${c.worlds.arrow ? `<span class="guess-arrow">${c.worlds.arrow}</span>` : ""}</span>${g.worldYears.length ? `<small>${escapeHtml(g.worldYears.slice(-3).map(y=>String(y).slice(-2)).join("/"))}</small>` : ""}</div>
     </div>`;
   }).join("");
 
   const resultHtml = guessState.status !== "playing" ? `
     <div class="guess-result ${guessState.status === "win" ? "win" : ""}">
-      ${gmPhotoHtml(target, "guess-result-photo")}
+      ${gmPhotoHtml(target, "guess-result-photo", true)}
       <div class="guess-result-info">
         <h3>${guessState.status === "win" ? `猜对了！第 ${guessState.guesses.length} 次命中 · ${escapeHtml(target.ign)}` : `挑战结束 · 正确答案：${escapeHtml(target.ign)}`}</h3>
         <div class="gr-sub">${escapeHtml(target.realName || "")}${target.realName ? " · " : ""}${escapeHtml(target.countryZh)} · ${escapeHtml(GM_ROLE_CN[target.role] || "—")} · ${escapeHtml(target.teamShort)} · ${target.age !== null ? target.age + " 岁" : "年龄未知"}</div>
@@ -555,7 +555,7 @@ function renderGuessGame() {
     ${gmSubNav("guess")}
     <section class="panel">
       <div class="panel-heading">
-        <h2><span class="section-mark" aria-hidden="true"></span>猜选手 · LoL Wordle</h2>
+        <h2><span class="section-mark" aria-hidden="true"></span>猜选手</h2>
         <span class="muted small">${guessState.mode === "daily" ? `每日一题 #${gmDailyNumber()} · ${gmDailyKey()}` : "无限随机模式"} · 出题池 ${candidatesCount} 人</span>
       </div>
       <div class="gm-toolbar">
@@ -578,18 +578,19 @@ function renderGuessGame() {
         ${guessState.status === "playing" ? `
           <div class="guess-input-bar">
             <div class="guess-combo">
-              <input id="guess-search" class="guess-search" type="search" autocomplete="off" placeholder="输入选手 ID、姓名、战队或国籍（例如 Faker / Bin / Chovy）…" value="${escapeHtml(guessState.query)}">
+              <input id="guess-search" class="guess-search" type="search" autocomplete="off" placeholder="选手 ID、姓名、战队或国籍" value="${escapeHtml(guessState.query)}">
               <div id="guess-dd-slot">${guessDropdownHtml(all)}</div>
             </div>
-            <button type="button" class="gm-btn primary" style="height:36px;padding:0 16px;" data-g-cmd="submit-top">猜测</button>
+            <button type="button" class="gm-btn primary" data-g-cmd="submit-top">猜测</button>
           </div>
         ` : ""}
         <div class="guess-legend">
           <span><i class="ok"></i>完全匹配</span>
-          <span><i class="close"></i>接近（副位置重叠 / 同大区 / 同队渊源或同赛区 / 年龄 ±2 / 冠数 ±1）</span>
+          <span><i class="close"></i>接近</span>
           <span><i class="miss"></i>不匹配</span>
-          <span><b>↑</b> 答案更大 / 更多　<b>↓</b> 答案更小 / 更少</span>
+          <span><b>↑</b> 更高　<b>↓</b> 更低</span>
         </div>
+        <details class="guess-help"><summary>怎样算接近？</summary>副位置重叠、同大区、曾效力同队或同赛区、年龄相差不超过 2 岁、世界赛冠军数相差 1 次。</details>
         <div class="guess-board-wrap">
           <div class="guess-board">
             <div class="guess-head">
@@ -651,7 +652,191 @@ function bpBuildSteps(firstSide) {
   ];
 }
 
+// 常用分路允许重叠。英雄称号以本站数据为准，名字来自腾讯英雄资料。
+const bpLanes={
+  top:new Set("Aatrox Akali Ambessa Aurora Camille Cassiopeia Chogath Darius DrMundo Fiora Gangplank Garen Gnar Gragas Gwen Heimerdinger Illaoi Irelia Jax Jayce Kayle Kennen Kled KSante Malphite Maokai Mordekaiser Nasus Olaf Ornn Pantheon Poppy Quinn RekSai Renekton Rengar Riven Rumble Ryze Sett Shen Shyvana Singed Sion Skarner Smolder Swain TahmKench Teemo Trundle Tryndamere Udyr Urgot Vayne Vladimir Volibear Warwick Yasuo Yone Yorick Zaahen Zac".split(" ")),
+  jungle:new Set("Ambessa Amumu Belveth Brand Briar Diana DrMundo Ekko Elise Evelynn Fiddlesticks Gragas Graves Gwen Hecarim Ivern JarvanIV Jax Karthus Kayn Khazix Kindred LeeSin Lillia Maokai MasterYi MonkeyKing Morgana Naafiri Nidalee Nocturne Nunu Olaf Pantheon Poppy Qiyana Rammus RekSai Rengar Sejuani Shaco Shyvana Skarner Sylas Taliyah Talon Teemo Trundle Udyr Vi Viego Volibear Warwick XinZhao Zaahen Zac Zed Zyra".split(" ")),
+  mid:new Set("Ahri Akali Akshan Anivia Annie AurelionSol Aurora Azir Brand Cassiopeia Chogath Corki Diana Ekko Fizz Galio Gragas Heimerdinger Hwei Irelia Jayce Karma Kassadin Katarina Kayle Kennen Leblanc Lissandra Locke Lucian Lux Malphite Malzahar Mel Naafiri Neeko Orianna Pantheon Qiyana Rumble Ryze Seraphine Smolder Swain Sylas Syndra Taliyah Talon Tristana TwistedFate Varus Veigar Velkoz Vex Viktor Vladimir Xerath Yasuo Yone Zed Ziggs Zilean Zoe".split(" ")),
+  bot:new Set("Aphelios Ashe Caitlyn Corki Draven Ezreal Hwei Jhin Jinx Kaisa Kalista Karthus KogMaw Lucian Mel MissFortune Nilah Samira Senna Seraphine Sivir Smolder Swain Tristana Twitch Varus Vayne Veigar Xayah Yasuo Yunara Zeri Ziggs".split(" ")),
+  support:new Set("Alistar Amumu Annie Ashe Bard Blitzcrank Brand Braum Elise Fiddlesticks Galio Gragas Heimerdinger Janna Karma Leona Lulu Lux Maokai Milio Morgana Nami Nautilus Neeko Pantheon Poppy Pyke Rakan Rell Renata Senna Seraphine Shaco Shen Sona Soraka Swain TahmKench Taric Thresh Velkoz Xerath Yuumi Zilean Zoe Zyra".split(" ")),
+};
+const bpNames={
+  "Aatrox": "亚托克斯",
+  "Ahri": "阿狸",
+  "Akali": "阿卡丽",
+  "Akshan": "阿克尚",
+  "Alistar": "阿利斯塔",
+  "Ambessa": "安蓓萨",
+  "Amumu": "阿木木",
+  "Anivia": "艾尼维亚",
+  "Annie": "安妮",
+  "Aphelios": "厄斐琉斯",
+  "Ashe": "艾希",
+  "AurelionSol": "奥瑞利安·索尔",
+  "Aurora": "阿萝拉",
+  "Azir": "阿兹尔",
+  "Bard": "巴德",
+  "Belveth": "卑尔维斯",
+  "Blitzcrank": "布里茨",
+  "Brand": "布兰德",
+  "Braum": "布隆",
+  "Briar": "贝蕾亚",
+  "Caitlyn": "凯特琳",
+  "Camille": "卡蜜尔",
+  "Cassiopeia": "卡西奥佩娅",
+  "Chogath": "科加斯",
+  "Corki": "库奇",
+  "Darius": "德莱厄斯",
+  "Diana": "黛安娜",
+  "Draven": "德莱文",
+  "DrMundo": "蒙多医生",
+  "Ekko": "艾克",
+  "Elise": "伊莉丝",
+  "Evelynn": "伊芙琳",
+  "Ezreal": "伊泽瑞尔",
+  "Fiddlesticks": "费德提克",
+  "Fiora": "菲奥娜",
+  "Fizz": "菲兹",
+  "Galio": "加里奥",
+  "Gangplank": "普朗克",
+  "Garen": "盖伦",
+  "Gnar": "纳尔",
+  "Gragas": "古拉加斯",
+  "Graves": "格雷福斯",
+  "Gwen": "格温",
+  "Hecarim": "赫卡里姆",
+  "Heimerdinger": "黑默丁格",
+  "Hwei": "彗",
+  "Illaoi": "俄洛伊",
+  "Irelia": "艾瑞莉娅",
+  "Ivern": "艾翁",
+  "Janna": "迦娜",
+  "JarvanIV": "嘉文四世",
+  "Jax": "贾克斯",
+  "Jayce": "杰斯",
+  "Jhin": "烬",
+  "Jinx": "金克丝",
+  "Kaisa": "卡莎",
+  "Kalista": "卡莉丝塔",
+  "Karma": "卡尔玛",
+  "Karthus": "卡尔萨斯",
+  "Kassadin": "卡萨丁",
+  "Katarina": "卡特琳娜",
+  "Kayle": "凯尔",
+  "Kayn": "凯隐",
+  "Kennen": "凯南",
+  "Khazix": "卡兹克",
+  "Kindred": "千珏",
+  "Kled": "克烈",
+  "KogMaw": "克格莫",
+  "KSante": "奎桑提",
+  "Leblanc": "乐芙兰",
+  "LeeSin": "李青",
+  "Leona": "蕾欧娜",
+  "Lillia": "莉莉娅",
+  "Lissandra": "丽桑卓",
+  "Locke": "洛克",
+  "Lucian": "卢锡安",
+  "Lulu": "璐璐",
+  "Lux": "拉克丝",
+  "Malphite": "墨菲特",
+  "Malzahar": "玛尔扎哈",
+  "Maokai": "茂凯",
+  "MasterYi": "易",
+  "Mel": "梅尔",
+  "Milio": "米利欧",
+  "MissFortune": "厄运小姐",
+  "MonkeyKing": "孙悟空",
+  "Mordekaiser": "莫德凯撒",
+  "Morgana": "莫甘娜",
+  "Naafiri": "纳亚菲利",
+  "Nami": "娜美",
+  "Nasus": "内瑟斯",
+  "Nautilus": "诺提勒斯",
+  "Neeko": "妮蔻",
+  "Nidalee": "奈德丽",
+  "Nilah": "尼菈",
+  "Nocturne": "魔腾",
+  "Nunu": "努努和威朗普",
+  "Olaf": "奥拉夫",
+  "Orianna": "奥莉安娜",
+  "Ornn": "奥恩",
+  "Pantheon": "潘森",
+  "Poppy": "波比",
+  "Pyke": "派克",
+  "Qiyana": "奇亚娜",
+  "Quinn": "奎因",
+  "Rakan": "洛",
+  "Rammus": "拉莫斯",
+  "RekSai": "雷克塞",
+  "Rell": "芮尔",
+  "Renata": "烈娜塔 · 戈拉斯克",
+  "Renekton": "雷克顿",
+  "Rengar": "雷恩加尔",
+  "Riven": "锐雯",
+  "Rumble": "兰博",
+  "Ryze": "瑞兹",
+  "Samira": "莎弥拉",
+  "Sejuani": "瑟庄妮",
+  "Senna": "赛娜",
+  "Seraphine": "萨勒芬妮",
+  "Sett": "瑟提",
+  "Shaco": "萨科",
+  "Shen": "慎",
+  "Shyvana": "希瓦娜",
+  "Singed": "辛吉德",
+  "Sion": "赛恩",
+  "Sivir": "希维尔",
+  "Skarner": "斯卡纳",
+  "Smolder": "斯莫德",
+  "Sona": "娑娜",
+  "Soraka": "索拉卡",
+  "Swain": "斯维因",
+  "Sylas": "塞拉斯",
+  "Syndra": "辛德拉",
+  "TahmKench": "塔姆",
+  "Taliyah": "塔莉垭",
+  "Talon": "泰隆",
+  "Taric": "塔里克",
+  "Teemo": "提莫",
+  "Thresh": "锤石",
+  "Tristana": "崔丝塔娜",
+  "Trundle": "特朗德尔",
+  "Tryndamere": "泰达米尔",
+  "TwistedFate": "崔斯特",
+  "Twitch": "图奇",
+  "Udyr": "乌迪尔",
+  "Urgot": "厄加特",
+  "Varus": "韦鲁斯",
+  "Vayne": "薇恩",
+  "Veigar": "维迦",
+  "Velkoz": "维克兹",
+  "Vex": "薇古丝",
+  "Vi": "蔚",
+  "Viego": "佛耶戈",
+  "Viktor": "维克托",
+  "Vladimir": "弗拉基米尔",
+  "Volibear": "沃利贝尔",
+  "Warwick": "沃里克",
+  "Xayah": "霞",
+  "Xerath": "泽拉斯",
+  "XinZhao": "赵信",
+  "Yasuo": "亚索",
+  "Yone": "永恩",
+  "Yorick": "约里克",
+  "Yunara": "芸阿娜",
+  "Yuumi": "悠米",
+  "Zaahen": "亚恒",
+  "Zac": "扎克",
+  "Zed": "劫",
+  "Zeri": "泽丽",
+  "Ziggs": "吉格斯",
+  "Zilean": "基兰",
+  "Zoe": "佐伊",
+  "Zyra": "婕拉"
+};
 const bp2State = {
+  lane: "all",
   firstSide: "blue", // "blue" | "red"
   bestOf: 3,         // 1 | 3 | 5
   fearless: true,
@@ -670,15 +855,33 @@ function bp2LockedMap() {
   return map;
 }
 
-function bp2PoolHtml() {
-  const used = new Set(bp2State.actions);
-  const locked = bp2LockedMap();
+function bp2Filtered() {
   const q = bp2State.query.trim().toLowerCase();
-  const done = bp2State.actions.length >= 20;
-  const list = Object.entries(catalog.champions || {})
-    .filter(([id, c]) => !q || id.toLowerCase().includes(q) || (c.name || "").toLowerCase().includes(q))
+  return Object.entries(catalog.champions || {})
+    .filter(([id]) => bp2State.lane==="all" || bpLanes[bp2State.lane].has(id))
+    .filter(([id,c]) => [id,c.name,bpNames[id]].some(name=>name?.toLowerCase().includes(q)))
     .sort((a, b) => (a[1].name || a[0]).localeCompare(b[1].name || b[0], "zh-CN"));
 
+}
+
+function bp2Count(list){
+  const unavailable = new Set([...bp2State.actions,...bp2LockedMap().keys()]);
+  const available = bp2State.actions.length>=20 ? 0 : list.filter(([id])=>!unavailable.has(id)).length;
+  return `可用 ${available} / ${list.length} 名`;
+}
+function refreshPool(){
+  const pool=document.getElementById("bp2-pool");
+  if(!pool)return;
+  const list=bp2Filtered();
+  pool.innerHTML=bp2PoolHtml(list);
+  document.getElementById("bp2-count").textContent=bp2Count(list);
+  pool.scrollTop=0;
+}
+function bp2PoolHtml(list) {
+  const used = new Set(bp2State.actions);
+  const locked = bp2LockedMap();
+
+  const done = bp2State.actions.length >= 20;
   if (!list.length) {
     return `<div class="guess-empty" style="grid-column:1/-1;">未找到匹配英雄</div>`;
   }
@@ -781,8 +984,7 @@ function renderClassicBpGame() {
     </div>
   ` : "";
 
-  const totalChamps = Object.keys(catalog.champions || {}).length;
-  const availCount = totalChamps - new Set([...bp2State.actions, ...lockedMap.keys()]).size;
+  const poolList=bp2Filtered();
 
   main.innerHTML = `<div class="games-root">
     ${gmSubNav("bp")}
@@ -834,11 +1036,14 @@ function renderClassicBpGame() {
       <div class="bp-pool-bar">
         <div class="gm-group">
           <strong style="font-size:13px;">英雄池</strong>
-          <span class="muted small">可用 ${availCount} / ${totalChamps} 名 · 点击直接落位至当前高亮槽</span>
+          <span id="bp2-count" class="muted small" aria-live="polite">${bp2Count(poolList)}</span>
         </div>
-        <input id="bp2-search" class="gm-input" style="width:220px;" type="search" placeholder="搜索英雄中文名或英文 ID…" value="${escapeHtml(bp2State.query)}">
+        <input id="bp2-search" class="gm-input" style="width:220px;" type="search" placeholder="搜索名字、称号或英文 ID" value="${escapeHtml(bp2State.query)}">
       </div>
-      <div class="bp-pool-grid" id="bp2-pool">${bp2PoolHtml()}</div>
+      <div class="bp-lanes" role="group" aria-label="按分路筛选英雄">
+        ${Object.entries({all:"全部",...GM_ROLE_CN}).map(([id,name])=>`<button type="button" data-lane="${id}" aria-pressed="${id===bp2State.lane}">${name}</button>`).join("")}
+      </div>
+      <div class="bp-pool-grid" id="bp2-pool">${bp2PoolHtml(poolList)}</div>
     </section>
   </div>`;
 }
@@ -898,6 +1103,13 @@ document.addEventListener("click", e => {
   }
 
   // --- Game 3: Classic Original BP ---
+  const lane=e.target.closest("[data-lane]");
+  if(lane){
+    bp2State.lane=lane.dataset.lane;
+    for(const button of lane.parentElement.children)button.setAttribute("aria-pressed",String(button===lane));
+    refreshPool();
+    return;
+  }
   const bp2Pick = e.target.closest("[data-bp2-pick]");
   if (bp2Pick) {
     const cid = bp2Pick.dataset.bp2Pick;
@@ -960,6 +1172,7 @@ document.addEventListener("click", e => {
       bp2State.lockedByGame = [];
       bp2State.actions = [];
       bp2State.query = "";
+      bp2State.lane = "all";
     } else if (cmd === "copy") {
       gmCopyText(bp2SummaryText(steps), "本局 BP 摘要已复制");
       return;
@@ -977,8 +1190,7 @@ document.addEventListener("input", e => {
     if (dd) dd.innerHTML = guessDropdownHtml(gmBuildPlayers());
   } else if (e.target.id === "bp2-search") {
     bp2State.query = e.target.value;
-    const pool = document.getElementById("bp2-pool");
-    if (pool) pool.innerHTML = bp2PoolHtml();
+    refreshPool();
   }
 });
 

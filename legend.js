@@ -64,7 +64,7 @@ function legendsPage(){
  document.title='老头杯 · 2026 传奇杯 S4 | RFTV';
  const q=new URLSearchParams(location.search),tab=q.get('tab')||'overview';
  const nav={overview:'总览',matches:'赛程与赛果',scrims:'训练赛',compare:'对阵分析',videos:'录像'};
- const intro=`<div class="back-row"><a class="back-link" href="/events">返回赛事</a><small>北京时间 · 资料更新于 ${escapeHtml(lgc.updated_at)}</small></div><section class="panel"><div class="lg-banner">${legendCover()}<div><small>虎牙传奇杯 · 第四届</small><h1>老头杯 S4</h1><span>2026.12.24 — 2027.01.17</span></div></div>
+ const intro=`<div class="back-row"><a class="back-link" href="/events">返回赛事</a><a class="more" href="/events/lgc-s4?analysis=1">胜率分析与阵容 →</a><small>北京时间 · 资料更新于 ${escapeHtml(lgc.updated_at)}</small></div><section class="panel"><div class="lg-banner">${legendCover()}<div><small>虎牙传奇杯 · 第四届</small><h1>老头杯 S4</h1><span>2026.12.24 — 2027.01.17</span></div></div>
  <nav class="event-tabs" aria-label="老头杯栏目">${Object.entries(nav).map(([k,v])=>`<a href="/events/lgc-s4?tab=${k}" aria-current="${k===tab}">${v}</a>`).join('')}</nav></section>`;
  const standings=lgc.standings;
  const gameRows=records=>records.map(r=>`<div class="media-deck"><div class="lg-match"><small>${escapeHtml(r.date.slice(5))}　${escapeHtml(r.time||'')}</small>${legendTeamLink(teams[r.teams[0]].localId)}<a href="/matches/${r.id}" aria-label="比赛详情"><b>${r.score?r.score.join(' : '):'VS'}</b></a>${legendTeamLink(teams[r.teams[1]].localId)}${r.bvid?biliButton('https://www.bilibili.com/video/'+r.bvid+'/','回放'):`<small>${r.score?'已结束':'待开赛'}</small>`}</div><div class="media-screen"></div></div>`).join('');

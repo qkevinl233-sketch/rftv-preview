@@ -415,6 +415,7 @@ function matchPage(matchId) {
       </div>
       ${bpGameBar}
       ${draftHtml(match, game)}
+${RFTVAnalytics.renderMatchDuelPanel(match,game,"mid")}
       ${lineupPanel}
       ${matchStats(match, statsScope)}
     </div><aside class="sidebar">${panel("同阶段比赛", related.length ? `<div class="side-list">${related.map(item => `<a class="side-item" href="/matches/${escapeHtml(item.id)}">${item.teams.map(id => escapeHtml(teams[id].short)).join(" vs ")}<small>${escapeHtml(item.round || stages[item.stage])} · ${dateParts(item.start).monthDay} ${item.score ? item.score.join(" : ") : statuses[item.status]}</small></a>`).join("")}</div>` : emptyState("暂无其他比赛"))}
@@ -549,7 +550,7 @@ async function fetchCatalog() {
     const controller=new AbortController();
     const timer=setTimeout(()=>controller.abort(),20000);
     try {
-      const response=await fetch("/rftv-preview/catalog.json?v=76142188758d5fbd",{signal:controller.signal,cache:i?"reload":"default"});
+      const response=await fetch("/rftv-preview/catalog.json?v=bc20ab937ab2226f",{signal:controller.signal,cache:i?"reload":"default"});
       if (!response.ok) throw new Error("Catalog HTTP "+response.status);
       return await response.json();
     } catch(error) {

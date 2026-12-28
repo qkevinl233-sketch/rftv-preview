@@ -159,7 +159,7 @@ function teamPage(id){
   events:()=>stats?.events.length?stats.events.map(([date,key,w,l])=>`<div class="club-event"><time>${date}</time>${key==='worlds_2026'?'<a href="/events/worlds-2026">2026 全球总决赛</a>':escapeHtml(key.replaceAll('_',' ').toUpperCase())}<b>${w} 胜 ${l} 负</b></div>`).join(''):emptyState('暂无赛事记录'),
   awards:()=>medals.map(([key,p])=>`<div class="club-event"><b>${p.rank==='1'?'冠军':p.rank==='2'?'亚军':'第 '+p.rank+' 名'}</b><a href="/events/${key}">${escapeHtml(events[key].name)}</a><strong>${money(p.usd)}</strong></div>`).join('')||emptyState('暂无已核实名次'),
   news:()=>newsRows(news)||emptyState('暂无相关新闻'),
-  stats:()=>teamNumbers(id,rounds.map(x=>x.g))
+  stats:()=>RFTVAnalytics.renderTeamSection(id)+teamNumbers(id,rounds.map(x=>x.g))
  };
  document.title=t.name+' · 峡谷赛程';
  main.innerHTML=`<div class="back-row"><a class="back-link" href="${escapeHtml(from?.url||'/teams')}" ${from?'data-return':''}>${from?.url?.startsWith('/matches/')?'返回比赛':from?'返回上一页':'全部队伍'}</a><span>${squad?'现役名单 · '+squad.date:rounds.length?escapeHtml(events[rounds.at(-1).m.event_id].short)+' · 历史出场阵容':''}</span></div>
