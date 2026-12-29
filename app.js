@@ -461,6 +461,7 @@ function render() {
   else if (path.startsWith("/matches/")) matchPage(path.slice(9));
   else notFound();
   Scout.mount(path);
+  recordRftvView(path);
   
 }
 
@@ -559,7 +560,7 @@ async function fetchCatalog() {
     const controller=new AbortController();
     const timer=setTimeout(()=>controller.abort(),20000);
     try {
-      const response=await fetch("/rftv-preview/catalog.json?v=ddd83ea18cfd5b99",{signal:controller.signal,cache:i?"reload":"default"});
+      const response=await fetch("/rftv-preview/catalog.json?v=c3cd44a76f32b7e0",{signal:controller.signal,cache:i?"reload":"default"});
       if (!response.ok) throw new Error("Catalog HTTP "+response.status);
       return await response.json();
     } catch(error) {
