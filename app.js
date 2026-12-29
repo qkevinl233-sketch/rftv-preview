@@ -542,7 +542,8 @@ document.addEventListener("click", async event => {
     history.back();
     return;
   }
-  navigate(url.href);
+  const keepScroll = !!anchor.closest(".club-tabs,.player-tabs,.event-tabs,.an-tabs,.region-bar,.pm-more-btn") || (url.pathname === sitePath(location.pathname) && url.search !== location.search);
+  navigate(url.href, { keepScroll });
 });
 
 document.addEventListener("change", event => {
@@ -560,7 +561,7 @@ async function fetchCatalog() {
     const controller=new AbortController();
     const timer=setTimeout(()=>controller.abort(),20000);
     try {
-      const response=await fetch("/rftv-preview/catalog.json?v=c3cd44a76f32b7e0",{signal:controller.signal,cache:i?"reload":"default"});
+      const response=await fetch("/rftv-preview/catalog.json?v=53f80a29feee11c3",{signal:controller.signal,cache:i?"reload":"default"});
       if (!response.ok) throw new Error("Catalog HTTP "+response.status);
       return await response.json();
     } catch(error) {

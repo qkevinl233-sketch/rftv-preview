@@ -20,6 +20,9 @@ const Scout=(()=>{
  function mount(path){
   if(main.querySelector(".loading,.error-panel,.sc-section"))return;
   const [,type,id]=path.split("/"),q=new URLSearchParams(location.search);
+  if(path==="/teams"){
+   if(q.has("transfers"))return transfersPage();
+  }
   if(path==="/events"){
    if(q.has("archive"))return archive(q);
   }
@@ -43,7 +46,7 @@ const Scout=(()=>{
    if(q.has("compare"))return compare(q);
   }
   if(type==="players"&&id&&Object.hasOwn(directoryData.players,id)){
-   timeline(id);
+   if(main.querySelector("#player-teams-timeline"))timeline(id);
   }
  }
  const pair=(a,label,b)=>`<div class="sc-pair"><b>${a}</b><span>${h(label)}</span><b>${b}</b></div>`;
@@ -120,27 +123,92 @@ const Scout=(()=>{
    loadPlayers().then(()=>{if(el.isConnected){el.remove();preview(m)}}).catch(()=>{directoryRequest=null});
   }
  }
- const archiveLink=()=>link("/events?archive=1","历届赛事与转会");
+ const archiveLink=()=>link("/events?archive=1","历届赛事档案");
  const yearOf=event=>event.match(/(?:^|\/)(20\d\d)(?:\/|$)/)?.[1]||"未标年";
  const editionLink=event=>link(routeUrl("/events",{archive:1,edition:event}),event.split("/").join(" · "));
+ function resolveTeamId(name){
+  if(!name)return null;
+  const n=normalizeSearch(name);
+  const hit=Object.values(teams).find(t=>normalizeSearch(t.name)===n||normalizeSearch(t.short)===n||normalizeSearch(t.id)===n);
+  return hit?hit.id:null;
+ }
  function timeline(id){
-  const yearly=new Map();
-  for(const [event,team] of catalog.rosters.history[id]||[]){
-   const year=yearOf(event);
-   if(!yearly.has(year))yearly.set(year,new Map());
-   yearly.get(year).set(event,team);
+  const hist=catalog.rosters.history[id]||[];
+  const yearTeams=new Map();
+  for(const [event,team] of hist){
+   const y=Number(yearOf(event));
+   if(!Number.isFinite(y))continue;
+   if(!yearTeams.has(y))yearTeams.set(y,[]);
+   const list=yearTeams.get(y);
+   if(!list.includes(team))list.push(team);
   }
-  if(!yearly.size)return;
-  const data=[...yearly].sort(([a],[b])=>a.localeCompare(b));
-  const peak=Math.max(...data.map(([,v])=>v.size));
-  add("生涯轨迹 · 每年收录的参赛事项",row("按赛事档案计数，展开年份查看当时效力的队伍。",archiveLink())+
-   data.map(([year,v])=>`<details><summary>${year}　<meter min="0" max="${peak}" value="${v.size}" aria-label="参赛事项"></meter>　${v.size} 项 · ${h(uniq([...v.values()]).join(" / "))}</summary>${[...v].map(([ev,t])=>row(editionLink(ev),h(t))).join("")}</details>`).join(""));
+  // Merge current active team if present in 2026
+  const curClub=directoryData?.clubs?.[id]?.current;
+  if(curClub&&teams[curClub]){
+   if(!yearTeams.has(2026))yearTeams.set(2026,[]);
+   const list=yearTeams.get(2026);
+   const curName=teams[curClub].name;
+   if(!list.some(t=>resolveTeamId(t)===curClub))list.push(curName);
+  }
+  if(!yearTeams.size)return;
+  const years=[...yearTeams.keys()].sort((a,b)=>a-b);
+  const minY=years[0], maxY=Math.max(years.at(-1),curClub?2026:years.at(-1));
+  const span=Math.max(1,maxY-minY+1);
+  // Build chronological team stints (merging consecutive years for same team)
+  const stints=[];
+  for(const y of years){
+   const tList=yearTeams.get(y);
+   const n=tList.length;
+   tList.forEach((teamName,idx)=>{
+    const tid=resolveTeamId(teamName);
+    const segStart=y+idx/n;
+    const segEnd=y+(idx+1)/n;
+    const prev=stints.findLast(s=>(tid&&s.tid===tid)||s.teamName===teamName);
+    if(prev&&Math.abs(segStart-prev.end)<=0.55){
+     prev.end=Math.max(prev.end,segEnd);
+     prev.endYear=y;
+    }else{
+     stints.push({teamName,tid,start:segStart,end:segEnd,startYear:y,endYear:y});
+    }
+   });
+  }
+  if(!stints.length)return;
+  const yearCols=Array.from({length:span},(_,i)=>minY+i);
+  const pct=v=>Math.max(0,Math.min(100,((v-minY)/span)*100));
+  const gridHtml=`<div class="ct-scroll"><div class="ct-board" style="--ct-years:${span}">
+   <div class="ct-axis">${yearCols.map((yr,i)=>`<span class="ct-yr" style="left:${((i+0.5)/span)*100}%">${yr}</span>`).join("")}</div>
+   <div class="ct-canvas">
+    <div class="ct-lines">${yearCols.map((_,i)=>`<i style="left:${((i+0.5)/span)*100}%"></i>`).join("")}</div>
+    ${stints.map(s=>{
+     const left=pct(s.start);
+     const right=pct(s.end);
+     const width=Math.max(3,right-left);
+     const tObj=s.tid?teams[s.tid]:null;
+     const shortLbl=tObj?.short||s.teamName.slice(0,4);
+     const logoHtml=tObj?.logo?`<img src="${h(tObj.logo)}" alt="${h(shortLbl)}" data-remove-broken>`:`<em>${h(shortLbl)}</em>`;
+     const yrs=s.startYear===s.endYear?`${s.startYear}`:`${s.startYear}–${s.endYear}`;
+     const tip=`${s.teamName} (${yrs})`;
+     const nodeInner=`<span class="ct-node" title="${h(tip)}">${logoHtml}</span>`;
+     const node=s.tid?`<a class="ct-node-link" href="/teams/${enc(s.tid)}" title="${h(tip)}">${nodeInner}</a>`:nodeInner;
+     return `<div class="ct-lane"><div class="ct-bar" style="left:${left.toFixed(2)}%;width:${width.toFixed(2)}%" title="${h(tip)}"></div><div class="ct-end" style="left:${right.toFixed(2)}%">${node}</div><span class="ct-tag" style="left:calc(${right.toFixed(2)}% + 24px)">${h(tObj?.short||s.teamName)}</span></div>`;
+    }).join("")}
+   </div>
+  </div></div>`;
+  const slot=main.querySelector("#player-teams-timeline");
+  const card=`<div class="sc-section">${panel("生涯轨迹 · 效力队伍时间轴",gridHtml)}</div>`;
+  if(slot){
+   slot.outerHTML=card;
+  }else{
+   const stack=main.querySelector(".content-stack");
+   if(stack)stack.insertAdjacentHTML("beforeend",card);
+   else main.insertAdjacentHTML("beforeend",card);
+  }
  }
  function archive(q){
-  main.innerHTML=`<div class="back-row"><a class="back-link" href="/events">返回赛事列表</a><span class="breadcrumbs">赛事 / 历届赛事与转会</span></div>`+pageHeading("历届赛事与转会","按历史参赛名单整理，档案可能只包含部分选手。","ARCHIVE");
+  main.innerHTML=`<div class="back-row"><a class="back-link" href="/events">返回赛事列表</a><span class="breadcrumbs">赛事 / 历届赛事</span></div>`+pageHeading("历届赛事档案","按历史参赛名单整理，档案可能只包含部分选手。","ARCHIVE");
   if(!directoryData){
    const el=main.querySelector(".page-heading");
-   loadPlayers().then(()=>{if(el.isConnected){archive(q);if(location.hash==="#sc-changes")main.querySelector("#sc-changes").scrollIntoView()}}).catch(()=>{directoryRequest=null;if(el.isConnected)add("选手库加载失败",row(archiveLink()))});
+   loadPlayers().then(()=>{if(el.isConnected)archive(q)}).catch(()=>{directoryRequest=null;if(el.isConnected)add("选手库加载失败",row(archiveLink()))});
    return;
   }
   const editions=new Map();
@@ -163,6 +231,14 @@ const Scout=(()=>{
     const found=Object.values(teams).find(x=>x.name===t);
     return row(found?club(found.id):`<strong>${h(t)}</strong>`,...[...set].map(person));
    }).join(""));
+  }
+ }
+ function transfersPage(){
+  main.innerHTML=`<div class="back-row"><a class="back-link" href="/teams">返回全部队伍</a><span class="breadcrumbs">队伍 / 转会与阵容变动</span></div>`+pageHeading("战队转会与阵容变动","按最新资料更新日整理各战队现役阵容变动。","TRANSFERS");
+  if(!directoryData){
+   const el=main.querySelector(".page-heading");
+   loadPlayers().then(()=>{if(el.isConnected)transfersPage()}).catch(()=>{directoryRequest=null});
+   return;
   }
   add("转会与阵容变动 · 按资料更新日",`<div id="sc-changes">${(catalog.squad_history?.length?catalog.squad_history:Object.entries(activeSquads)).slice().sort((a,b)=>b[1].date.localeCompare(a[1].date)).map(([id,s])=>row(teams[id]?club(id):h(id),`<time>${h(s.date)}</time>`,`<span>${h(s.changes)}</span>`,...Object.values(s.roles).flat().filter(n=>directoryData.players[n]).map(person),...(s.sources||[]).map((url,i)=>link(safeUrl(url)==="#"?"#":url,"来源 "+(i+1))))).join("")}</div>`);
  }

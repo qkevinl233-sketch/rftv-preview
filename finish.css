@@ -40,10 +40,10 @@ body .region-bar a{display:flex;align-items:center;justify-content:center;flex:1
 body .region-bar a span{position:relative}
 body .region-bar a small{position:absolute;left:calc(100% + 4px);top:50%;transform:translateY(-50%);font-size:10px;font-weight:400;line-height:1}
 @media(max-width:760px){body .region-bar{display:grid;grid-template-columns:repeat(4,minmax(0,1fr))}body .region-bar a{min-width:0;padding:7px 0;font-size:12px}body .region-bar:has(a:nth-child(7):last-child){grid-template-columns:repeat(12,1fr)}body .region-bar:has(a:nth-child(7):last-child) a{grid-column:span 3}body .region-bar:has(a:nth-child(7):last-child) a:nth-child(n+5){grid-column:span 4}body .region-bar:has(a:nth-child(8)) a:nth-child(8) span{margin-right:16px}body .region-bar a small{font-size:9px;left:calc(100% + 3px)}}
-/* Keep team marks on the text midline without a floating shadow. */
-body .team-emblem{vertical-align:middle;line-height:1;place-items:center}
+/* Keep team marks dead-center on light and dark surfaces, darkening pure-white logos on light bg. */
+body .team-emblem{display:inline-flex!important;align-items:center;justify-content:center;vertical-align:middle;line-height:1;flex-shrink:0}
 body .league-row .team-emblem{height:32px}
-body .team-emblem img{display:block;object-fit:contain;object-position:center;filter:none!important}
-:root:not([data-theme=dark]) body .team-emblem img:is([src$="/dk.png"],[src$="/g2.png"],[src$="/gx.png"],[src$="/pain.png"],[src$="/sk.png"],[src$="/tlaw.png"],[src$="/tsw.png"]){filter:brightness(.2)!important}
-:root:not([data-theme=dark]) body .team-emblem img:is([src$="/hle.png"],[src$="/mvk.png"],[src$="/kbm.png"]){filter:drop-shadow(0 0 .55px #334155)!important}
-:root[data-theme=dark] body .team-emblem img:is([src$="/ig.png"],[src$="/fur.png"],[src$="/fx.png"],[src$="/th.png"],[src$="/cfo.png"],[src$="/navi.png"]){filter:drop-shadow(0 0 .65px #fff)!important}
+body .team-emblem img{display:block;width:100%;height:100%;object-fit:contain;object-position:center;margin:auto;filter:none!important}
+:root:not([data-theme=dark]) body :is(.team-emblem,.ct-node) img:is([src$="/dk.png"],[src$="/g2.png"],[src$="/gx.png"],[src$="/krx.png"],[src$="/lev.png"],[src$="/pain.png"],[src$="/shg.png"],[src$="/sk.png"],[src$="/sr.png"],[src$="/tlaw.png"],[src$="/tsw.png"]){filter:brightness(.2)!important}
+:root:not([data-theme=dark]) body :is(.team-emblem,.ct-node) img:is([src$="/hle.png"],[src$="/mvk.png"],[src$="/kbm.png"],[src$="/nip.png"],[src$="/vit.png"],[src$="/lgd.png"],[src$="/dcg.png"],[src$="/dfm.png"],[src$="/edg.png"],[src$="/ig.png"],[src$="/wbg.png"]){filter:drop-shadow(0 0 .85px #1e293b) contrast(1.08)!important}
+:root[data-theme=dark] body :is(.team-emblem,.ct-node) img:is([src$="/ig.png"],[src$="/fur.png"],[src$="/fx.png"],[src$="/th.png"],[src$="/cfo.png"],[src$="/navi.png"]){filter:drop-shadow(0 0 .65px #fff)!important}

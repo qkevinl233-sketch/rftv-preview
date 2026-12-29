@@ -85,8 +85,8 @@ function teamNumbers(id,games){
  const avg=Math.round(seconds.reduce((a,b)=>a+b,0)/games.length);
  const total=games.reduce((a,g)=>a+g.kills[id],0);
  const mean=(values)=>values.length?(values.reduce((a,b)=>a+b,0)/values.length).toFixed(1):'—';
- const rates=['towers','dragons','barons'].map(k=>mean(games.map(g=>g.advanced?.objectives[g.blue===id?'blue':'red']?.[k]).filter(Number.isFinite)));
- return `<div class="team-kpis">${[['平均时长',Math.floor(avg/60)+':'+String(avg%60).padStart(2,'0')],['场均击杀',(total/games.length).toFixed(1)],['场均推塔',rates[0]],['场均小龙',rates[1]],['场均大龙',rates[2]]].map(([s,v])=>`<div>${s}<strong>${v}</strong></div>`).join('')}</div>
+ const rates=['towers','grubs','dragons','barons'].map(k=>mean(games.map(g=>g.advanced?.objectives[g.blue===id?'blue':'red']?.[k]).filter(Number.isFinite)));
+ return `<div class="team-kpis">${[['平均时长',Math.floor(avg/60)+':'+String(avg%60).padStart(2,'0')],['场均击杀',(total/games.length).toFixed(1)],['场均推塔',rates[0]],['场均巢虫',rates[1]],['场均小龙',rates[2]],['场均大龙',rates[3]]].map(([s,v])=>`<div>${s}<strong>${v}</strong></div>`).join('')}</div>
  <div class="stat-scroll"><table class="club-table"><thead><tr><th>位置</th><th>局数</th><th>击杀</th><th>死亡</th><th>助攻</th><th>参团率</th><th>补刀</th><th>伤害</th></tr></thead><tbody>
  ${Object.entries(rolesCN).map(([role,label])=>{
   const players=games.map(g=>g.lineups[id].find(p=>p.role===role));
@@ -130,7 +130,7 @@ function teamPage(id){
  const contracts=({blg:{diable:['3 年','—'],bin:['2 年','2028 赛季','https://www.link-video.com/news/web/game/2026-12-24/6b2cd24149edanative.htm'],...Object.fromEntries(['xun','knight','on'].map(p=>[p,['—','2027-11-16','https://m2.zhibo8.com/news/web/game/2026-07-28/6a688b0501a42native.htm']]))},t1:{faker:['4 年','2029 赛季','https://www.koreaherald.com/article/10541247'],...Object.fromEntries(['keria','oner','peyz'].map(p=>[p,['—',p==='keria'?'2029 赛季':'2028 赛季','https://m2.zhibo8.com/news/web/other/2026-11-09/6af123fec9308native.htm']]))}})[id]||{};
  const medals=Object.entries(catalog.event_details).map(([key,d])=>[key,d.placements?.find(p=>p.team===id)]).filter(x=>x[1]);
  const news=catalog.news.filter(n=>n.teams?.includes(id)||[t.short,t.name].some(s=>new RegExp('\\b'+s.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')+'\\b','i').test(n.title+' '+n.body)));
- const views={stats:'数据',rank:'排名走势',roster:'阵容与合同',matches:'比赛',events:'赛事',awards:'成就',news:'新闻'};
+ const views={stats:'数据',news:'新闻',matches:'比赛',events:'赛事',awards:'成就',rank:'排名走势',roster:'阵容与合同'};
  const tab=new URLSearchParams(location.search).get('tab')||'stats';
  const active=Object.hasOwn(views,tab)?tab:'stats';
  const next=matches.filter(m=>m.status!=='finished').reverse();
@@ -174,7 +174,7 @@ function regionTabs(path,query,records,isPlayers=false){
   if(k)params.set('region',k);else params.delete('region');
   return `<a href="${escapeHtml(routeUrl(path,params))}" ${(query.get('region')||'')===k?'aria-current="page"':''}><span>${label}<small>${count}</small></span></a>`;
  };
- return `<nav class="region-bar" aria-label="按赛区筛选">${link('','全部',records.length)}${[...leagueOrder,...(isPlayers?['unknown']:[])].map(k=>link(k,k==='unknown'?'待确认':k,records.filter(r=>r.regions.includes(k)).length)).join('')}</nav>`;
+ return `<nav class="region-bar" aria-label="按赛区筛选">${link('','全部',records.length)}${leagueOrder.map(k=>link(k,k,records.filter(r=>r.regions.includes(k)).length)).join('')}</nav>`;
 }
 function teamsPage(){
  const query=new URLSearchParams(location.search);
@@ -182,7 +182,7 @@ function teamsPage(){
  const list=catalog.rankings.map(r=>({...r,regions:[r.league]}));
  const order=directoryOrder(query,list,{rank:["排名",r=>r.rank],team:["战队",r=>teams[r.team].name],score:["积分",r=>r.score]});
  document.title='队伍 · 峡谷赛程';
- main.innerHTML=`<div class="page-heading"><h1>职业队伍</h1><span class="muted small">全球战力榜 · ${escapeHtml(list[0]?.date||'')}</span></div>
+ main.innerHTML=`<div class="page-heading page-heading-flex"><div><h1>职业队伍</h1><span class="muted small">全球战力榜 · ${escapeHtml(list[0]?.date||'')}</span></div><div class="ph-actions"><a class="an-act-btn" href="/teams?transfers=1">转会与阵容变动 →</a></div></div>
  ${regionTabs('/teams',query,list)}${order}
  <div class="league-grid">${leagueOrder.filter(k=>!region||k===region).map(k=>{
   const rows=list.filter(r=>r.league===k);

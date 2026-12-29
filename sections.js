@@ -191,10 +191,11 @@ function matchStats(m,scope="all") {
         const rt=typeof RFTVAnalytics!=="undefined"?RFTVAnalytics.getGamePlayerRating(g.id,p.player,m.event_id):null;
         return {
           profileId:p.profileId,player:p.player,role:p.role,champion:p.champion,k:p.kda?.[0]??0,d:p.kda?.[1]??0,a:p.kda?.[2]??0,
-          rixSum:rt?rt.rix:0,rixN:rt?1:0,hStdSum:rt?rt.heroStd:0,dim100:rt?.dim100||null,items:p.items
+          rixSum:rt?rt.rix:0,rixN:rt?1:0,hStdSum:rt?rt.heroStd:0,dim100:rt?.dim100||null,dimDelta:rt?.dimDelta||null,rtStats:rt?.stats||null,won:rt?.won,items:p.items
         };
       });
     }
+    const teamTotalKills=(isAll?played:[activeGame]).reduce((s,g)=>s+Number(g.kills?.[teamId]||0),0);
     return `<table class="hltv-stats-table ${isAll?"mode-all":"mode-game"}">
       <thead>
         <tr>
@@ -203,6 +204,8 @@ function matchStats(m,scope="all") {
           <th class="col-num">补刀</th>
           <th class="col-num">经济</th>
           <th class="col-num">伤害</th>
+          <th class="col-num col-extra" title="参团率 = (击杀 + 助攻) ÷ 全队总击杀">参团%</th>
+          <th class="col-num col-extra" title="伤害转化率 = 对英雄伤害 ÷ 经济（吃草挤奶效率）">伤转</th>
           <th class="col-num">RIX</th>
         </tr>
       </thead>
@@ -212,7 +215,9 @@ function matchStats(m,scope="all") {
             .map(g=>g.advanced?.players.find(v=>v.player===r.player));
           const sumOf=key=>stats.length&&stats.every(p=>Number.isFinite(p?.[key]))?stats.reduce((sum,p)=>sum+p[key],0):null;
           const csVal=sumOf("cs"),goldVal=sumOf("gold"),dmgVal=sumOf("damage");
-          const totals=`<td class="col-num">${csVal!=null?csVal:"—"}</td><td class="col-num" data-value="${goldVal??""}">${goldVal!=null?fmtK(goldVal):"—"}</td><td class="col-num" data-value="${dmgVal??""}">${dmgVal!=null?fmtK(dmgVal):"—"}</td>`;
+          const kpVal=!isAll&&r.rtStats?.kp!=null?Math.round(r.rtStats.kp):(teamTotalKills>0?Math.min(100,Math.round(((r.k+r.a)*100)/teamTotalKills)):null);
+          const dmgConv=(goldVal&&dmgVal!=null)?Math.round((dmgVal*100)/goldVal):null;
+          const totals=`<td class="col-num">${csVal!=null?csVal:"—"}</td><td class="col-num" data-value="${goldVal??""}">${goldVal!=null?fmtK(goldVal):"—"}</td><td class="col-num" data-value="${dmgVal??""}">${dmgVal!=null?fmtK(dmgVal):"—"}</td><td class="col-num col-extra" data-value="${kpVal??""}">${kpVal!=null?kpVal+"%":"—"}</td><td class="col-num col-extra" data-value="${dmgConv??""}">${dmgConv!=null?dmgConv+"%":"—"}</td>`;
           const rixVal=r.rixN?(r.rixSum/r.rixN):null;
           const hStdVal=r.rixN?(r.hStdSum/r.rixN):null;
           const rixCls=rixVal!=null&&typeof RFTVAnalytics!=="undefined"?RFTVAnalytics.rixClass(rixVal):"muted";
@@ -222,9 +227,9 @@ function matchStats(m,scope="all") {
           const pomBadge=isPom?'<span class="pom-badge" title="本场系列赛最佳选手 (POM)">POM</span>':"";
           const subId=`rix-sub-${teamId}-${rIdx}`;
           const rixCell=rixVal!=null
-            ?(r.dim100
-              ?`<button type="button" class="rix-cell-btn ${rixCls}" data-rix-expand="${subId}" title="点击展开 5+1 维度拆解">${rixVal.toFixed(2)}<i>▾</i></button>`
-              :`<b class="${rixCls}" title="系列赛均分 | 英雄标准 ${hStdVal>=0?"+":""}${hStdVal.toFixed(2)}">${rixVal.toFixed(2)}</b>`)
+            ?(r.dimDelta||r.dim100
+              ?`<button type="button" class="rix-cell-btn ${rixCls}" data-rix-expand="${subId}" title="点击查看 RIX 贡献拆解">${rixVal.toFixed(2)}<i>▾</i></button>`
+              :`<b class="${rixCls}" title="系列赛均分 | 英雄发挥 ${hStdVal>=0?"+":""}${hStdVal.toFixed(2)}">${rixVal.toFixed(2)}</b>`)
             :`<span class="muted">—</span>`;
           if (isAll) {
             return `<tr class="${isPom?"mvp-row":""}">
@@ -232,9 +237,26 @@ function matchStats(m,scope="all") {
               <td class="col-num kda-cell">${r.k}-${r.d}-${r.a}</td>
               ${totals}<td class="col-num" data-value="${rixVal??""}">${rixCell}</td></tr>`;
           }
-          const breakdownRow=r.dim100?`<tr id="${subId}" class="rix-sub-row" hidden><td colspan="6"><div class="rix-sub-grid">
-            ${[["作战",r.dim100.combat],["资源效率",r.dim100.efficiency],["对位压制",r.dim100.matchup],["功能参与",r.dim100.utility],["战局影响",r.dim100.impact]].map(([lbl,val])=>`<div class="rsg-item"><span>${lbl}</span><div class="rsg-bar"><i style="width:${val}%"></i></div><b>${val}</b></div>`).join("")}
-            <div class="rsg-std"><span>英雄标准分</span><b class="${hStdVal>=0.04?"pos":hStdVal<=-0.04?"neg":""}">${hStdVal>=0?"+":""}${hStdVal.toFixed(2)}</b></div>
+          const st=r.rtStats||{};
+          const fmtDiffG=v=>v==null?"—":`${v>0?"+":"-"}${Math.abs(v)>=1000?(Math.abs(v)/1000).toFixed(1)+"k":Math.abs(v)}`;
+          const breakdownItems=[
+            ["输出火力", st.dpm!=null?`${st.dpm}/m · ${Math.round(st.dmgPct||0)}%`:"—", r.dimDelta?.combat, r.dim100?.combat],
+            ["伤害转化", dmgConv!=null?`伤转 ${dmgConv}%`:(st.resEff!=null?`效能 ${st.resEff}`:"—"), r.dimDelta?.efficiency, r.dim100?.efficiency],
+            ["对线压制", st.diffGold!=null?`对位 ${fmtDiffG(st.diffGold)}`:"—", r.dimDelta?.matchup, r.dim100?.matchup],
+            ["参团视野", kpVal!=null?`参团 ${kpVal}%${st.vpm!=null?` · 视野 ${st.vpm}/m`:""}`:"—", r.dimDelta?.utility, r.dim100?.utility],
+            ["胜负手", r.won?"胜局影响":"逆风承压", r.dimDelta?.impact, r.dim100?.impact],
+          ];
+          const breakdownRow=(r.dimDelta||r.dim100)?`<tr id="${subId}" class="rix-sub-row" hidden><td colspan="8"><div class="rix-sub-head"><span>1.00 同位置职业基准 → 本局 RIX <b class="${rixCls}">${rixVal.toFixed(2)}</b> 贡献拆解</span><span class="muted">正值加分 · 负值扣分</span></div><div class="rix-sub-grid">
+            ${breakdownItems.map(([lbl,meta,delta,d100])=>{
+              if(delta!=null){
+                const cls=delta>0.005?"pos":delta<-0.005?"neg":"muted";
+                const pct=Math.min(50,Math.round((Math.abs(delta)/0.22)*50));
+                const dir=delta>=0?"right":"left";
+                return `<div class="rsg-item"><div class="rsg-meta"><strong>${lbl}</strong><small>${meta}</small></div><div class="rsg-mid-bar"><i class="rsg-fill ${dir} ${cls}" style="width:${pct}%"></i></div><b class="${cls}">${delta>=0?"+":""}${delta.toFixed(2)}</b></div>`;
+              }
+              return `<div class="rsg-item"><div class="rsg-meta"><strong>${lbl}</strong><small>${meta}</small></div><div class="rsg-bar"><i style="width:${d100||50}%"></i></div><b>${d100??"—"}</b></div>`;
+            }).join("")}
+            <div class="rsg-std"><div><strong>英雄发挥</strong><small>相对该英雄均分</small></div><b class="${hStdVal>=0.04?"pos":hStdVal<=-0.04?"neg":""}">${hStdVal>=0?"+":""}${hStdVal.toFixed(2)}</b></div>
           </div></td></tr>`:"";
           return `<tr class="${isPog?"mvp-row":""}">
             <td class="col-player">
@@ -292,7 +314,11 @@ function initDirectory(data) {
     if(info.photo&&!playerImages[id]&&!info.photo.startsWith('/rftv-preview/assets/'))delete info.photo;
   }
   for(const [id,url] of Object.entries(playerImages)){
-    if(data.players[id])(data.details[id]??={}).photo=url;
+    if(!data.players[id])continue;
+    const cur=data.details[id]?.photo||"";
+    const hasOriginalPortrait=cur.startsWith('/rftv-preview/assets/players/')&&!cur.includes('/official/');
+    if(url.includes('/official/')&&hasOriginalPortrait)continue;
+    (data.details[id]??={}).photo=url;
   }
   directoryData={...data,records};
   const teamRegions=new Map(catalog.rankings.map(r=>[r.team,r.league]));
@@ -307,7 +333,8 @@ function initDirectory(data) {
     const region=teamRegions.get(t?.id)||'unknown';
     const seasonRegions=[...new Set((catalog.rosters.history[id]||[]).map(([ev])=>ev.split('/')).filter(([k,y])=>leagueOrder.includes(k)&&y==='2026').map(([k])=>k))];
     const aliases={"70299":"南大根 迪亚布尔","1971":"李相赫 飞科 大魔王","35381":"左手","52625":"阿宾"};
-    const terms=[p.id,aliases[id],data.details?.[id]?.handle,p.title,p.name,p.romanized_name,data.details?.[id]?.team,p.team,t?.short,t?.name,...(catalog.rosters.history[id]||[]).map(r=>r[1])].filter(Boolean).join(" ").toLowerCase();
+    const effClubs=t?[t]:seasonClubs.map(cid=>teams[cid]).filter(Boolean);
+    const terms=[p.id,aliases[id],data.details?.[id]?.handle,p.title,p.name,p.romanized_name,...effClubs.flatMap(c=>[c.short,c.name])].filter(Boolean).join(" ").toLowerCase();
     const compact=terms.split(" ").map(normalizeSearch).join("|");
     const names=[p.id,aliases[id],data.details?.[id]?.handle,p.name,p.romanized_name,p.title].filter(Boolean).map(normalizeSearch).join("|");
     return {id,p,terms,t,world,region,seasonRegions,seasonClubs,names,compact:compact+"|"+names};
@@ -334,51 +361,64 @@ function playersPage(id) {
   const val=k=>query.get(k)||"";
   const countriesList=[...new Set(directoryData.entries.map(x=>countryInfo(x.p.country).label))].sort((a,b)=>a.localeCompare(b,'zh'));
   const select=(key,label,values)=>`<select aria-label="${label}" name="${key}">${option('',label,val(key))}${values.map(([k,v])=>option(k,v,val(key))).join('')}</select>`;
-  const filtered=matchingPlayers(directoryData.entries,normalizeSearch(val('q').trim())).filter(({p,id,t,world})=>{
+  const filtered=matchingPlayers(directoryData.entries,normalizeSearch(val('q').trim())).filter(({p})=>{
     const a=val('age')?clubAge(p.birth_date):null;
     return (!val('role')||position(p).includes(val('role'))) &&
       (!val('status')||(p.status||'').toLowerCase()===val('status')) &&
       (!val('country')||countryInfo(p.country).label===countryInfo(val('country')).label) &&
-      (!val('world')||world?.id===val('world')) &&
-      (!val('age')||a!=null&&(val('age')==='u20'?a<20:val('age')==='20'?a>=20&&a<25:a>=25)) &&
-      (!val('photo')||directoryData.details[id]?.photo) &&
-      (!val('mvp')||worldMVP(id).length);
+      (!val('age')||a!=null&&(val('age')==='u20'?a<20:val('age')==='20'?a>=20&&a<25:a>=25));
   });
-  const historic=val("season")==="2026";
   const leagues=new Map(catalog.rankings.map(r=>[r.team,r.league]));
   const records=filtered.map(r=>{
-    const useSeason=historic||(!r.t&&val('season')!=='current');
-    const ids=useSeason?r.seasonClubs:[r.t?.id].filter(Boolean);
-    const regions=ids.length?[...new Set(ids.map(k=>leagues.get(k)))]:useSeason&&r.seasonRegions.length?r.seasonRegions:['unknown'];
-    return {...r,ids,regions,useSeason};
-  });
+    const ids=r.t?.id?[r.t.id]:(r.seasonClubs||[]);
+    const regions=ids.length?[...new Set(ids.map(k=>leagues.get(k)).filter(Boolean))]:(r.seasonRegions||[]);
+    const hasMatch=!!(directoryData.records[r.id]?.matches?.length);
+    return {...r,ids,regions,hasMatch};
+  }).filter(r=>r.regions.some(rg=>leagueOrder.includes(rg)));
   const entries=records.filter(r=>(!val('club')||r.ids.includes(val('club')))&&(!val("region")||r.regions.includes(val("region"))));
-  const options=catalog.rankings.filter(r=>!val('region')||r.league===val('region')).map(r=>[r.team,r.league+' · '+teams[r.team].short]);
-  function affiliation(r){
-    const labels=r.ids.filter(k=>(!val('region')||leagues.get(k)===val('region'))&&(!val('club')||k===val('club'))).map(k=>leagues.get(k)+' · '+teams[k].short);
-    return labels.length?'<small>'+escapeHtml((r.useSeason?'2026 参赛 · ':'')+labels.join(' / '))+'</small>':'';
-  }
+  const activeLeagues=val('region')?[val('region')]:leagueOrder;
+  const clubSelectHtml=`<select aria-label="全部战队" name="club">${option('','全部战队',val('club'))}${activeLeagues.map(lg=>{
+    const items=catalog.rankings.filter(r=>r.league===lg);
+    if(!items.length)return '';
+    return `<optgroup label="${escapeHtml(lg)} · ${escapeHtml(leagueNames[lg]||lg)}">${items.map(r=>option(r.team,teams[r.team]?.short||r.team.toUpperCase(),val('club'))).join('')}</optgroup>`;
+  }).join('')}</select>`;
   const order=directoryOrder(query,entries,{id:["选手 ID",x=>x.p.id],name:["姓名",x=>x.p.name||x.p.romanized_name||null],country:["国家或地区",x=>x.p.country?countryInfo(x.p.country).label:null]});
   const pages=Math.max(1,Math.ceil(entries.length/30));
   const page=Math.min(pages,Math.max(1,parseInt(val("page"))||1));
   const href=n=>{const params=new URLSearchParams(query);params.set("page",n);return routeUrl("/players",params);};
-  const clubs=[...new Set(directoryData.entries.map(r=>r.world?.id).filter(Boolean))].sort();
-  const check=(name,label)=>`<label><input type="checkbox" name="${name}" value="1" ${val(name)?'checked':''}> ${label}</label>`;
   document.title="选手 · 峡谷赛程";
-  main.innerHTML=`<div class="page-heading page-heading-flex"><div><h1>职业选手</h1><span class="muted small">${entries.length} 人</span></div><div class="ph-actions"><a class="an-act-btn primary" href="/compare">1v1 雷达对比</a><a class="an-act-btn" href="/players?compare=1">同位置小局对比</a></div></div><div class="page-grid"><section class="panel">${regionTabs('/players',query,records,true)}<form class="player-filter scout"><input type="hidden" name="region" value="${escapeHtml(val('region'))}"><input name="q" aria-label="搜索选手" placeholder="游戏 ID、姓名、战队" value="${escapeHtml(val('q'))}">
+  main.innerHTML=`<div class="page-heading page-heading-flex"><div><h1>职业选手</h1><span class="muted small">${entries.length} 人</span></div><div class="ph-actions"><a class="an-act-btn primary" href="/compare">1v1 雷达对比</a><a class="an-act-btn" href="/players?compare=1">同位置小局对比</a></div></div><div class="page-grid"><section class="panel">${regionTabs('/players',query,records,true)}<form class="player-filter scout"><input type="hidden" name="region" value="${escapeHtml(val('region'))}"><input name="q" aria-label="搜索选手" placeholder="游戏 ID、姓名、现役战队（输入即搜）" value="${escapeHtml(val('q'))}">
     ${select("role","全部位置",Object.entries(rolesCN))}${select("status","全部状态",Object.entries(stateCN).filter(([k])=>!['acive','passed away'].includes(k)))}
-    ${'<select name="country" aria-label="国家和地区">'+option('',"国家和地区",val('country'))+countriesList.map(k=>option(k,k,val('country')?countryInfo(val('country')).label:'')).join('')+'</select>'}${select('club','全部战队',options)}${select('world','国际赛战队',clubs.map(k=>[k,teams[k].short]))}
+    ${'<select name="country" aria-label="国家和地区">'+option('',"国家和地区",val('country'))+countriesList.map(k=>option(k,k,val('country')?countryInfo(val('country')).label:'')).join('')+'</select>'}${clubSelectHtml}
     ${select('age','全部年龄',[['u20','20 岁以下'],['20','20–24 岁'],['25','25 岁及以上']])}
-    <div>${select("season","现队优先 · 参赛补充",[["current","仅按现所属战队"],["2026","按 2026 参赛记录"]])}${check('photo','有照片')}${check('mvp','世界赛 FMVP')}<a href="/players">重置</a><button class="primary-button">搜索</button></div></form>
-    ${order}<div class="scout-grid">${entries.slice((page-1)*30,page*30).map(r=>{const {p,id}=r;return `<a class="scout-card" href="/players/${id}">${portrait(id)}<strong>${escapeHtml(p.id)}</strong><small>${escapeHtml(p.name||p.romanized_name||'—')}</small><small>${nationality(p.country)}</small>${affiliation(r)}</a>`}).join("")}</div>${entries.length?'':emptyState("未找到选手","可更换选手 ID 或清除筛选。","/players","全部选手")}
+    <div><a href="/players">重置</a></div></form>
+    ${order}<div class="scout-grid">${entries.slice((page-1)*30,page*30).map(r=>{const {p,id}=r;return `<a class="scout-card" href="/players/${id}">${portrait(id)}<strong>${escapeHtml(p.id)}</strong><small>${escapeHtml(p.name||p.romanized_name||'—')}</small><small>${nationality(p.country)}</small></a>`}).join("")}</div>${entries.length?'':emptyState("未找到选手","可更换选手 ID 或清除筛选。","/players","全部选手")}
     <div class="pagination">${page>1?`<a href="${href(page-1)}">上一页</a>`:""}<span>${page} / ${pages}</span>${page<pages?`<a href="${href(page+1)}">下一页</a>`:""}</div></section><aside class="sidebar">${rankings()}</aside></div>`;
+}
+function applyPlayerFilter(form, keepFocus){
+  const params=new URLSearchParams(new FormData(form));
+  for(const key of [...params.keys()])if(!params.get(key))params.delete(key);
+  navigate(routeUrl("/players",params),{replace:true,keepScroll:true});
+  if(keepFocus){
+    const inp=document.querySelector('.player-filter input[name="q"]');
+    if(inp){inp.focus({preventScroll:true});inp.setSelectionRange(inp.value.length,inp.value.length);}
+  }
 }
 document.addEventListener("submit",e=>{
   if(!e.target.matches(".player-filter"))return;
   e.preventDefault();
-  const params=new URLSearchParams(new FormData(e.target));
-  for(const key of [...params.keys()])if(!params.get(key))params.delete(key);
-  navigate(routeUrl("/players",params));
+  applyPlayerFilter(e.target,false);
+});
+document.addEventListener("change",e=>{
+  const form=e.target.closest(".player-filter");
+  if(form)applyPlayerFilter(form,false);
+});
+let playerSearchTimer=0;
+document.addEventListener("input",e=>{
+  if(!e.target.matches('.player-filter input[name="q"]'))return;
+  const form=e.target.closest(".player-filter");
+  clearTimeout(playerSearchTimer);
+  playerSearchTimer=setTimeout(()=>applyPlayerFilter(form,true),240);
 });
 function careerLine(team, entries) {
   const years=new Map();
@@ -440,18 +480,28 @@ function playerPage(id) {
 
   const back=hasOrigin?.url||"/players";
   const label=back.startsWith("/matches/")?"返回比赛":back.startsWith("/events/")?"返回赛事":back.startsWith("/teams/")?"返回战队":"返回选手列表";
-  const socialLinks=[["bilibili","B 站"],["weibo","微博"]].filter(([key])=>extra[key]).map(([key,name])=>`<span>${name} · ${escapeHtml(String(extra[key]).split(/[?#]/)[0].split('/').filter(Boolean).at(-1))}</span>`);
+  const socialLinks=[["bilibili","B 站"],["weibo","微博"]].filter(([key])=>extra[key]).map(([key,name])=>{
+    const raw=String(extra[key]).trim();
+    const url=raw.startsWith("http")?safeUrl(raw):(key==="bilibili"?`https://space.bilibili.com/${encodeURIComponent(raw)}`:`https://weibo.com/u/${encodeURIComponent(raw)}`);
+    return `<a class="social-link" href="${escapeHtml(url)}" target="_blank" rel="noopener noreferrer">${name} ↗</a>`;
+  });
   const social=socialLinks.length?socialLinks.join(""):`<span class="muted">暂未收录公开社媒</span>`;
+  const rixMedals=typeof RFTVAnalytics!=="undefined"?RFTVAnalytics.getPlayerHonors(id):[];
+  const inlineMedals=rixMedals.length?`<span class="player-honor-pills">${rixMedals.map(md=>{
+    const isMvp=md.kind==="mvp";
+    const evShort=md.eventName.replace("2026 ","");
+    const desc=`${md.eventName} · RIX ${isMvp?"赛事 MVP":`EVP #${md.rank}`} · 全赛 ${md.rix.toFixed(2)}${md.koRix?` / 淘汰赛 ${md.koRix.toFixed(2)}`:""}`;
+    return `<span class="player-honor-pill ${isMvp?"gold":"silver"}" title="${escapeHtml(desc)}">${isMvp?"★ ":""}${escapeHtml(evShort)} ${isMvp?"MVP":"EVP"}</span>`;
+  }).join("")}</span>`:"";
   const playerCard=`<section class="panel bio player-card">
     <div class="player-portrait">${extra.photo?`<img src="${escapeHtml(extra.photo)}" alt="${escapeHtml(p.id)} 选手肖像" data-fallback="/rftv-preview/assets/player-placeholder.svg" decoding="sync" fetchpriority="high">`:`<img class="portrait-fallback" src="/rftv-preview/assets/player-placeholder.svg" alt="${escapeHtml(p.id)} 默认肖像">`}<small>${escapeHtml(position(p).map(v=>rolesCN[v]).filter(Boolean).join(" / ")||status)}</small></div>
-    <header><h1>${escapeHtml(p.id)}</h1><span>${escapeHtml([...new Set([p.name,p.romanized_name].filter(Boolean))].join(" · "))}</span></header>
+    <header class="player-name-head"><div class="player-name-row"><h1>${escapeHtml(p.id)}</h1>${inlineMedals}</div><span>${escapeHtml([...new Set([p.name,p.romanized_name].filter(Boolean))].join(" · "))}</span></header>
     <div class="socials">${social}</div>
     ${row("年龄",age!==null&&age>=0?`${age} 岁 · ${profileDate}`:"—")}
     ${row("国家和地区",nationality(p.country))}
     ${row("目前战队",currentTeam?teamLink(currentTeam.id):escapeHtml(current||"—"))}
     ${rec?row("2026 世界赛",teamLink(rec.team)):""}
     ${row("状态",escapeHtml(status||"—"))}
-    ${row("个人总积分",'<span title="暂无统一的个人积分来源">—</span>')}
     ${row("累计奖金（估算）",money(extra.earnings_usd))}
   </section>`;
   const trophyMeta=t=>{
@@ -467,31 +517,81 @@ function playerPage(id) {
     return {src:"/rftv-preview/assets/trophies/regional.png",cls:"region-title"};
   };
   const trophyList=trophies.sort((a,b)=>Number(b.match(/20\d\d/)?.[0]||0)-Number(a.match(/20\d\d/)?.[0]||0));
-  const rixMedals=typeof RFTVAnalytics!=="undefined"?RFTVAnalytics.getPlayerHonors(id):[];
-  const medalHtml=rixMedals.map(md=>{
-    const isMvp=md.kind==="mvp";
-    const desc=`${md.eventName} · RIX ${isMvp?"赛事 MVP（金章）":`EVP #${md.rank}（银章）`} · 全赛 ${md.rix.toFixed(2)}${md.koRix?` / 淘汰赛 ${md.koRix.toFixed(2)}`:""}`;
-    return `<button type="button" class="cup honor-slot ${isMvp?"medal-gold":"medal-silver"}" title="${escapeHtml(desc)}" aria-label="${escapeHtml(desc)}" data-cup-note="${escapeHtml(desc)}"><span class="cabinet-medal ${isMvp?"gold":"silver"}"><b>${isMvp?"MVP":"EVP"}</b><small>${escapeHtml(md.eventName.replace("2026 ",""))}</small></span></button>`;
-  }).join("");
-  const cabinet=medalHtml+trophyList.map(t=>{
+  const cabinet=trophyList.map(t=>{
     const m=trophyMeta(t);
     return `<button type="button" class="cup ${m.cls}" title="${escapeHtml(t)} 冠军" aria-label="${escapeHtml(t)} 冠军" data-cup="${escapeHtml(t)}"><img class="cup-img" src="${m.src}" alt="" width="48" height="58" decoding="sync">${isWorld(t)?'<span class="cup-star" aria-hidden="true">★</span>':""}</button>`;
   }).join("");
-  const totalCabinet=rixMedals.length+trophies.length;
-  const statsBlock=stats.games?`<div class="profile-stats">${[["出场",stats.games+" 局"],["胜 / 负",stats.wins+" / "+(stats.games-stats.wins)],["胜率",(stats.wins*100/stats.games).toFixed(1)+"%"],["击杀 / 死亡 / 助攻",stats.kda.join(" / ")]].map(([k,v])=>`<div><small>${k}</small><strong>${v}</strong></div>`).join("")}</div>`:vacant("暂无已收录的出场数据");
+  const totalCabinet=trophies.length;
+  const statsBlock=stats.games?`<div class="profile-stats">${[["出场",stats.games+" 局"],["胜 / 负",stats.wins+" / "+(stats.games-stats.wins)],["胜率",(stats.wins*100/stats.games).toFixed(1)+"%"],["击杀 / 死亡 / 助攻",stats.kda.join(" / ")]].map(([k,v])=>`<div><small>${k}</small><strong>${v}</strong></div>`).join("")}</div>`:vacant("暂无已收录的大赛出场数据");
   const analyticsHtml=typeof RFTVAnalytics!=="undefined"?RFTVAnalytics.renderPlayerSection(id):"";
-  const topAnalytics=analyticsHtml||panel("选手数据 · 2026 世界赛",statsBlock,"/events/worlds-2026?tab=stats","赛事数据");
+  const topAnalytics=analyticsHtml||panel("选手数据",statsBlock,"/events/worlds-2026?tab=stats","赛事数据");
+  const pEvList=typeof RFTVAnalytics!=="undefined"?RFTVAnalytics.getPlayerEvents(id):[];
+  const defaultEvId=pEvList[0]?.id||"worlds-2026";
+  const champPoolHtml=typeof RFTVAnalytics!=="undefined"?RFTVAnalytics.renderPlayerChampMatrix(id,"all","","desc",defaultEvId):"";
+
+  const pTabs={champions:"英雄",teams:"战队",matches:"比赛",achievements:"成就",trophies:"奖杯"+(totalCabinet?` (${totalCabinet})`:""),news:"新闻"};
+  const pQuery=new URLSearchParams(location.search);
+  const rawTab=pQuery.get("tab")||"champions";
+  const activeTab=Object.hasOwn(pTabs,rawTab)?rawTab:"champions";
+  const showAllMatches=pQuery.get("all")==="1";
+
+  function renderPlayerMatchesTab(){
+    const upcoming=matches.filter(m=>m.status!=="finished");
+    const finished=matches.filter(m=>m.status==="finished");
+    const upHtml=panel(`即将进行的比赛 · ${escapeHtml(p.id)}`,upcoming.length?groupedMatches(upcoming):`<div class="pm-empty">暂无即将进行的已排期比赛，赛程更新后将自动显示。</div>`);
+    if(!finished.length)return upHtml+panel(`近期赛果 · ${escapeHtml(p.id)}`,vacant("本站尚未收录该选手的已完赛记录"));
+    const shown=showAllMatches?finished:finished.slice(0,10);
+    const byEv=[];
+    for(const m of shown){
+      const evName=events[m.event_id]?.name||m.event_id||"其他赛事";
+      let grp=byEv.find(x=>x.evName===evName);
+      if(!grp){grp={evName,items:[]};byEv.push(grp);}
+      grp.items.push(m);
+    }
+    const rowsHtml=byEv.map(grp=>`
+      <div class="pm-ev-banner">${escapeHtml(grp.evName)}</div>
+      ${grp.items.map(m=>{
+        const [a,b]=m.teams;
+        const win=winnerOf(m);
+        const sa=m.score?.[0]??"–",sb=m.score?.[1]??"–";
+        return `<div class="pm-row">
+          <span class="pm-date">${dateParts(m.start).date}</span>
+          <div class="pm-duel">
+            <span class="pm-team left ${win===a?"win":"lose"}"><b>${escapeHtml(teams[a]?.short||a)}</b>${emblem(a)}</span>
+            <span class="pm-score"><b class="${win===a?"win":""}">${sa}</b><i>:</i><b class="${win===b?"win":""}">${sb}</b></span>
+            <span class="pm-team right ${win===b?"win":"lose"}">${emblem(b)}<b>${escapeHtml(teams[b]?.short||b)}</b></span>
+          </div>
+          <a class="pm-stats-btn" href="/matches/${encodeURIComponent(m.id)}">战报</a>
+        </div>`;
+      }).join("")}
+    `).join("");
+    const footBtn=finished.length>10&&!showAllMatches?`<a class="pm-more-btn" href="/players/${encodeURIComponent(id)}?tab=matches&all=1">查看 ${escapeHtml(p.id)} 全部 ${finished.length} 场赛果</a>`:"";
+    return upHtml+panel(`近期赛果 · ${escapeHtml(p.id)}`, `<div class="pm-table"><div class="pm-head"><span>日期</span><span>对阵与比分</span><span>数据</span></div>${rowsHtml}</div>${footBtn}`);
+  }
+
+  const tabBody={
+    champions:()=>champPoolHtml||panel("英雄池矩阵",vacant("暂无已收录的赛事英雄出场数据")),
+    teams:()=>`<div id="player-teams-timeline">${hist.length||currentTeam?"":panel("生涯轨迹",vacant("暂无已核实的效力队伍记录"))}</div>`,
+    matches:()=>renderPlayerMatchesTab(),
+    achievements:()=>panel("赛事成就",finals.map(([title,versus,result])=>row(title,escapeHtml(versus)+" · "+(result==="WIN"?"冠军":"亚军"))).join("")||vacant("暂无已核实的决赛记录")),
+    trophies:()=>panel("冠军奖杯"+(cabinet?" · "+totalCabinet:""),cabinet?`<div class="cabinet">${cabinet}</div><div class="cup-caption" aria-live="polite">★ 全球总决赛冠军</div>`:vacant("暂无已核实的冠军记录")),
+    news:()=>panel("相关新闻",newsRows(news)||vacant("暂无相关新闻")),
+  }[activeTab]();
+
+  const ladderPanel=panel("单排 / 双排",ranks.map(r=>{
+    const inner=`<small>${escapeHtml(r.region)} · ${escapeHtml(r.name)}${r.url?' <em>OP.GG ↗</em>':''}</small><strong>${escapeHtml(tiers[r.tier]||r.tier)} ${["MASTER","GRANDMASTER","CHALLENGER"].includes(r.tier)?"":r.division}　${r.lp} LP</strong><small>${escapeHtml(r.date)}</small>`;
+    return r.url?`<a class="ladder" href="${escapeHtml(safeUrl(r.url))}" target="_blank" rel="noopener noreferrer">${inner}</a>`:`<div class="ladder">${inner}</div>`;
+  }).join("")||vacant("未匹配到可核实的排位账号"));
+
   main.innerHTML=`<div class="back-row"><a class="back-link" ${hasOrigin?"data-return":""} href="${escapeHtml(back)}">${label}</a></div>
-  <div class="profile-layout"><aside class="sidebar">${playerCard}${mvpLine(id)}
-  ${panel("单排 / 双排",ranks.map(r=>`<div class="ladder"><small>${escapeHtml(r.region)} · ${escapeHtml(r.name)}</small><strong>${escapeHtml(tiers[r.tier]||r.tier)} ${["MASTER","GRANDMASTER","CHALLENGER"].includes(r.tier)?"":r.division}　${r.lp} LP</strong><small>${escapeHtml(r.date)}</small></div>`).join("")||vacant("未匹配到可核实的排位账号"))}
-  <div class="source-note">累计奖金为美元估算值。</div></aside>
-  <div class="content-stack">
-  ${panel("冠军奖杯与荣誉"+(cabinet?" · "+totalCabinet:""),cabinet?`<div class="cabinet">${cabinet}</div><div class="cup-caption" aria-live="polite">★ 全球总决赛冠军 / RIX 金银勋章</div>`:vacant("暂无已核实的冠军或荣誉记录"))}
-  ${topAnalytics}
-  ${panel("效力战队",(current?row("现役",currentTeam?teamLink(currentTeam.id):escapeHtml(current)):"")+Array.from(career,([team,entries])=>careerLine(team,entries)).join("")||vacant("暂无已核实的参赛履历"))}
-  ${panel("比赛记录",matches.length?groupedMatches(matches):vacant("本站尚未收录该选手的比赛"))}
-  ${panel("赛事成就",finals.map(([title,versus,result])=>row(title,escapeHtml(versus)+" · "+(result==="WIN"?"冠军":"亚军"))).join("")||vacant("暂无已核实的决赛记录"))}
-  ${panel("相关新闻",newsRows(news)||vacant("暂无相关新闻"))}</div></div>`;
+  <div class="player-hero-grid">
+    <aside class="player-hero-left">${playerCard}${mvpLine(id)}${ladderPanel}</aside>
+    <div class="content-stack player-hero-right">
+      ${topAnalytics}
+      <nav class="club-tabs player-tabs" aria-label="选手资料栏目">${Object.entries(pTabs).map(([k,lbl])=>`<a href="/players/${encodeURIComponent(id)}${k==="champions"?"":"?tab="+k}" ${activeTab===k?'aria-current="page"':""}>${lbl}</a>`).join("")}</nav>
+      ${tabBody}
+    </div>
+  </div>`;
 }
 document.addEventListener("click",e=>{
   const cup=e.target.closest("[data-cup],[data-cup-note]");
@@ -501,7 +601,7 @@ document.addEventListener("click",e=>{
 });
 
 function loadPlayers(){
-  return directoryRequest??=fetch("/rftv-preview/players.json?v=c3cd44a76f32b7e0").then(r=>{if(!r.ok)throw Error();return r.json();}).then(initDirectory);
+  return directoryRequest??=fetch("/rftv-preview/players.json?v=53f80a29feee11c3").then(r=>{if(!r.ok)throw Error();return r.json();}).then(initDirectory);
 }
 
 
