@@ -35,10 +35,11 @@ body .directory-order button:is(:hover,[aria-pressed=true]){color:var(--text);bo
 [aria-sort=descending] .sort-player:after{content:" ↓"}
 [aria-sort=ascending] .sort-player:after{content:" ↑"}
 @media(max-width:640px){.mode-all .sort-player{display:none}}
+body .region-bar{gap:0}
 body .region-bar a{display:flex;align-items:center;justify-content:center;flex:1 0 auto;padding:12px 25px;white-space:nowrap;line-height:1.25}
 body .region-bar a span{position:relative}
 body .region-bar a small{position:absolute;left:calc(100% + 4px);top:50%;transform:translateY(-50%);font-size:10px;font-weight:400;line-height:1}
-@media(max-width:760px){body .region-bar{display:grid;grid-template-columns:repeat(4,minmax(0,1fr))}body .region-bar a{min-width:0;padding:10px 0;font-size:12px}body .region-bar:has(a:nth-child(7):last-child){grid-template-columns:repeat(12,1fr)}body .region-bar:has(a:nth-child(7):last-child) a{grid-column:span 3}body .region-bar:has(a:nth-child(7):last-child) a:nth-child(n+5){grid-column:span 4}body .region-bar:has(a:nth-child(8)) a:nth-child(8) span{margin-right:16px}body .region-bar a small{font-size:9px;left:calc(100% + 3px)}}
+@media(max-width:760px){body .region-bar{display:grid;grid-template-columns:repeat(4,minmax(0,1fr))}body .region-bar a{min-width:0;padding:7px 0;font-size:12px}body .region-bar:has(a:nth-child(7):last-child){grid-template-columns:repeat(12,1fr)}body .region-bar:has(a:nth-child(7):last-child) a{grid-column:span 3}body .region-bar:has(a:nth-child(7):last-child) a:nth-child(n+5){grid-column:span 4}body .region-bar:has(a:nth-child(8)) a:nth-child(8) span{margin-right:16px}body .region-bar a small{font-size:9px;left:calc(100% + 3px)}}
 /* Keep team marks on the text midline without a floating shadow. */
 body .team-emblem{vertical-align:middle;line-height:1;place-items:center}
 body .league-row .team-emblem{height:32px}

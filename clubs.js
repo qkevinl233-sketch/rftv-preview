@@ -93,7 +93,7 @@ function teamNumbers(id,games){
   const adv=games.map((g,i)=>g.advanced?.players.find(x=>x.player===players[i]?.player));
   const kp=players.reduce((a,p)=>a+p.kda[0]+p.kda[2],0);
   return `<tr><td>${label}</td><td>${players.length}</td>${[0,1,2].map(i=>`<td>${mean(players.map(p=>p.kda[i]))}</td>`).join('')}<td>${total?(100*kp/total).toFixed(1)+'%':'—'}</td>${['cs','damage'].map(k=>`<td>${mean(adv.map(p=>p?.[k]).filter(Number.isFinite))}</td>`).join('')}</tr>`;
- }).join('')}</tbody></table></div><p class="club-note">按本队已收录的 ${games.length} 局统计。参团率为该位置击杀与助攻之和占全队击杀的比例。</p>`;
+ }).join('')}</tbody></table></div><p class="club-note">共 ${games.length} 局</p>`;
 }
 function rosterChanges(id,games){
  const previous={},changes=[];
@@ -136,7 +136,7 @@ function teamPage(id){
  const next=matches.filter(m=>m.status!=='finished').reverse();
  const contents={
   rank:()=>rankingChart(stats?.history),
-  roster:()=>five.length?`<div class="stat-scroll"><table class="club-table"><thead><tr><th>位置</th><th>选手</th><th>合同长度</th><th>合同至</th></tr></thead><tbody>${roster.map(p=>{const c=contracts[p.player.toLowerCase()];return `<tr><td>${rolesCN[p.role]}</td><td>${profileLink(p)}</td><td>${c?.[0]||'—'}</td><td>${c?.[1]||'—'}</td></tr>`}).join('')}</tbody></table></div><p class="club-note">合同按公开报道标注，未核实项留空。</p>${squad?`<div class="club-change"><b>转会动态</b>${escapeHtml(squad.changes)}</div>`:''}<div class="club-change"><b>历史比赛换人</b>${rosterChanges(id,rounds)}</div>`:emptyState('暂无已确认阵容'),
+  roster:()=>five.length?`<div class="stat-scroll"><table class="club-table"><thead><tr><th>位置</th><th>选手</th><th>合同长度</th><th>合同至</th></tr></thead><tbody>${roster.map(p=>{const c=contracts[p.player.toLowerCase()];return `<tr><td>${rolesCN[p.role]}</td><td>${profileLink(p)}</td><td>${c?.[0]||'—'}</td><td>${c?.[1]||'—'}</td></tr>`}).join('')}</tbody></table></div><p class="club-note">合同据公开报道整理</p>${squad?`<div class="club-change"><b>转会动态</b>${escapeHtml(squad.changes)}</div>`:''}<div class="club-change"><b>历史比赛换人</b>${rosterChanges(id,rounds)}</div>`:emptyState('暂无已确认阵容'),
   matches:()=>matches.length?(next.length?groupedMatches(next):'')+(past.length?groupedMatches(past):''):emptyState('暂无收录比赛'),
   events:()=>stats?.events.length?stats.events.map(([date,key,w,l])=>`<div class="club-event"><time>${date}</time>${key==='worlds_2026'?'<a href="/events/worlds-2026">2026 全球总决赛</a>':escapeHtml(key.replaceAll('_',' ').toUpperCase())}<b>${w} 胜 ${l} 负</b></div>`).join(''):emptyState('暂无赛事记录'),
   awards:()=>medals.map(([key,p])=>`<div class="club-event"><b>${p.rank==='1'?'冠军':p.rank==='2'?'亚军':'第 '+p.rank+' 名'}</b><a href="/events/${key}">${escapeHtml(events[key].name)}</a><strong>${money(p.usd)}</strong></div>`).join('')||emptyState('暂无已核实名次'),

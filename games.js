@@ -236,7 +236,7 @@ function gmSubNav(active) {
     <div class="games-tabs">
       ${items.map(([k, href, label]) => `<a href="${href}" class="${active === k ? "active" : ""}">${label}</a>`).join("")}
     </div>
-    <span class="games-subnav-note">纯前端 · 复用本站真实赛事档案</span>
+    
   </nav>`;
 }
 
@@ -278,7 +278,7 @@ function renderGamesHub() {
     <section class="hub-banner">
       <div>
         <h1>RFTV 峡谷小游戏</h1>
-        <p>从 2026 全球总决赛选手档案中寻找答案，或用 ${champCount} 名英雄模拟禁选。</p>
+        
       </div>
       <div class="hub-stats">
         <div class="hub-stat"><b>96</b><small>世界赛选手</small></div>
@@ -299,7 +299,7 @@ function renderGamesHub() {
         </div>
         <div class="hub-body">
           <h2>猜选手</h2>
-          <p>8 次机会推理神秘职业选手。比对位置、国籍、战队、年龄与 S 赛冠军数，支持「每日一题」与「无限模式」及战绩分享。</p>
+          <p>8 次机会猜出选手。</p>
           <div class="hub-meta"><span>8 次机会 · 6 项线索</span><span>开始挑战 →</span></div>
         </div>
       </a>
@@ -315,7 +315,7 @@ function renderGamesHub() {
         </div>
         <div class="hub-body">
           <h2>无畏征召模拟 BP</h2>
-          <p>经典英雄联盟左右对称原版 BP 界面，完整 20 步状态机，支持蓝/红先手切换、BO1/BO3/BO5 无畏征召锁定与中英文搜英雄。</p>
+          <p>BO1 / BO3 / BO5 · 无畏征召</p>
           <div class="hub-meta"><span>20 步状态机 · 多局锁定</span><span>进入 BP 台 →</span></div>
         </div>
       </a>
@@ -991,7 +991,7 @@ function renderClassicBpGame() {
     <section class="panel">
       <div class="panel-heading">
         <h2><span class="section-mark" aria-hidden="true"></span>无畏征召模拟 BP</h2>
-        <span class="muted small">经典英雄联盟左右对称原版 BP · 20 步顺序自动落位</span>
+        
       </div>
       <div class="gm-toolbar">
         <div class="gm-group">

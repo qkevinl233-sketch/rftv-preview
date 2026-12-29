@@ -193,7 +193,7 @@ function swissPanel(matches,sim){
   return `<section id="swiss" class="panel"><div class="panel-heading"><h2><span class="section-mark"></span>瑞士轮${sim?"模拟器":""}</h2>
     ${sim?"":'<button type="button" class="sw-mode" aria-controls="rounds" aria-pressed="false">详细战绩</button>'}
     <a class="sim-toggle" href="/events/worlds-2026${sim?"":"?sim=1"}#swiss">${sim?"返回真实赛果":"进入模拟器 →"}</a></div>
-    <div class="swiss-intro">${sim?`<span>点队名选胜者，整轮选完自动抽签。依次点两个 ⇄ 可交换签位。修改已完成的轮次会清除后续模拟。</span><button data-sim-reset>重置模拟</button>`:"三胜晋级，三负淘汰。点击对阵查看比赛，点击右侧战绩区队标查看战队。"}</div>
+    <div class="swiss-intro">${sim?`<span>点队名选胜者，整轮选完自动抽签。依次点两个 ⇄ 可交换签位。修改已完成的轮次会清除后续模拟。</span><button data-sim-reset>重置模拟</button>`:"三胜晋级，三负淘汰。"}</div>
     <div id="rounds">${sim?swissGrid(rounds,true):swissPath(rounds)+'<div class="sw-details" hidden>'+swissTable(rounds)+'</div>'}</div></section>`;
 }
 function paintSimulation(focus){
@@ -356,7 +356,7 @@ function livePage(){
  document.title="直播与回放 · 峡谷赛程";
  const rooms=[["哔哩哔哩","bili",catalog.live_channels.bilibili],["斗鱼","douyu",catalog.live_channels.douyu],["虎牙","huya",catalog.live_channels.huya]];
  const channelList=rooms.map(([name,brand,links])=>`<section class="panel platform-panel brand-${brand}"><div class="panel-heading"><h2>${name}</h2><span class="muted small">${links.length} 个频道</span></div><div class="room-list">${links.map((room,i)=>`<div class="room ${i===0?'main-feed':''}" title="${escapeHtml(room.name+' · '+room.tags.join(' · '))}"><span class="room-monogram">${i===0?'主台':escapeHtml(Array.from(room.name).slice(0,2).join(''))}</span><div><strong>${mediaLink(room.url,room.name)}</strong><small>${escapeHtml(room.tags.join(" · "))}</small></div></div>`).join("")}</div></section>`).join('');
- main.innerHTML=pageHeading("直播与回放","点击频道名或录像标题，直接前往原平台","LIVE")+`<div class="rooms channel-columns">${channelList}</div>`+videoArchive()+`<div class="live-schedule">${panel("近期赛程",groupedMatches(sortMatches(catalog.matches.filter(m=>!m.demo&&["live","scheduled"].includes(m.status))).slice(0,5))||emptyState("暂无已确认赛程"),"/matches")}</div>`;
+ main.innerHTML=pageHeading("直播与回放","","LIVE")+`<div class="rooms channel-columns">${channelList}</div>`+videoArchive()+`<div class="live-schedule">${panel("近期赛程",groupedMatches(sortMatches(catalog.matches.filter(m=>!m.demo&&["live","scheduled"].includes(m.status))).slice(0,5))||emptyState("暂无已确认赛程"),"/matches")}</div>`;
 }
 document.addEventListener("click",e=>{
   for(const menu of document.querySelectorAll(".site-actions details[open]")){

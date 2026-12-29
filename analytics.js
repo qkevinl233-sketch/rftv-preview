@@ -1035,14 +1035,14 @@ const RFTVAnalytics = (() => {
 
     const teamEvPicker = avail.length > 1
       ? `<select class="an-ev-sel" data-team-event-sel="${escapeHtml(teamId)}" aria-label="切换赛事数据">${avail.map(ev => `<option value="${escapeHtml(ev.id)}" ${ev.id === activeEventId ? "selected" : ""}>${escapeHtml(ev.name)}</option>`).join("")}</select>`
-      : `<span class="muted small">顶部标注 RIX 表现分 · 点击看个人画像</span>`;
+      : ``;
 
     return `<div id="team-analytics-root" class="an-event-stack"><section class="panel an-panel">
       <div class="panel-heading"><h2><span class="section-mark"></span>${escapeHtml(evName)} 首发阵容</h2><div class="an-head-actions">${teamEvPicker}</div></div>
       <div class="team-starters-grid">${starterCards}</div>
     </section>
     <section class="panel an-panel">
-      <div class="panel-heading"><h2><span class="section-mark"></span>战队六维风格与资源分配</h2><span class="muted small">${escapeHtml(evName)} ${t.games} 局真实统计</span></div>
+      <div class="panel-heading"><h2><span class="section-mark"></span>战队六维风格与资源分配</h2><span class="muted small">${escapeHtml(evName)} ${t.games} 局</span></div>
       <div class="an-kpi-strip">
         <div><small>${escapeHtml(evName)} 战绩</small><strong class="${wr >= 50 ? "pos" : "neg"}">${t.wins}胜 ${t.games - t.wins}负 (${wr.toFixed(1)}%)</strong></div>
         <div><small>蓝方胜率</small><strong>${t.blueGames ? `${blueWr.toFixed(0)}% (${t.blueWins}/${t.blueGames})` : "—"}</strong></div>
@@ -1056,7 +1056,7 @@ const RFTVAnalytics = (() => {
           ${renderHexRadar(t.radar, `${evName} ${data.teams.size} 队均值`)}
         </div>
         <div class="an-col-form">
-          <div class="an-subhead"><strong>队内资源分配（伤害占比 vs 经济占比）</strong><span class="muted">识别核心输出位</span></div>
+          <div class="an-subhead"><strong>队内资源分配（伤害占比 vs 经济占比）</strong></div>
           <div class="share-list">${shareRows}</div>
           <div class="an-subhead" style="margin-top:10px;"><strong>战队招牌英雄（前 8）</strong></div>
           <div class="team-champ-pills">
@@ -1076,7 +1076,7 @@ const RFTVAnalytics = (() => {
     const evName = events?.[eventId]?.short || events?.[eventId]?.name || "2026 世界赛";
 
     const macro = `<section class="panel an-panel" data-ev-root-id="${escapeHtml(eventId)}">
-      <div class="panel-heading"><h2><span class="section-mark"></span>${escapeHtml(evName)} 版本生态大盘</h2><div class="an-head-actions"><span class="muted small">覆盖全部 ${data.totalGames} 局真实计分板与 BP</span><a class="an-act-btn" href="/compare?event=${encodeURIComponent(eventId)}">1v1 选手对比 →</a></div></div>
+      <div class="panel-heading"><h2><span class="section-mark"></span>${escapeHtml(evName)} 版本生态大盘</h2><div class="an-head-actions"><span class="muted small">${data.totalGames} 局</span><a class="an-act-btn" href="/compare?event=${encodeURIComponent(eventId)}">1v1 选手对比 →</a></div></div>
       <div class="an-kpi-strip">
         <div><small>总对局数</small><strong>${data.totalGames} 局</strong></div>
         <div><small>蓝方 / 红方胜率</small><strong><em class="blue-txt">${data.blueWinRate.toFixed(1)}%</em> / <em class="red-txt">${(100 - data.blueWinRate).toFixed(1)}%</em></strong></div>
@@ -1133,7 +1133,7 @@ const RFTVAnalytics = (() => {
 
     const champPanel = `<section id="worlds-champ-eco" class="panel an-panel">
       <div class="panel-heading">
-        <h2><span class="section-mark"></span>英雄生态分析（前 24 · 点击列头排序）</h2>
+        <h2><span class="section-mark"></span>英雄生态分析 · 前 24</h2>
         <div class="an-tabs">${roleTabs.map(([k, lbl]) => `<button type="button" class="an-tab ${roleFilter === k ? "active" : ""}" data-ev-role="${k}" data-ev-sort="${sortCol}" data-ev-dir="${sortDir}" data-ev-leader="${leaderMetric}">${lbl}</button>`).join("")}</div>
       </div>
       <div class="an-table-wrap">
@@ -1582,7 +1582,7 @@ const RFTVAnalytics = (() => {
         </div>
       </section>
       <section class="panel an-panel">
-        <div class="panel-heading"><h2><span class="section-mark"></span>常用英雄池对比（前 4）</h2><span class="muted small">${escapeHtml(evName)} 真实统计</span></div>
+        <div class="panel-heading"><h2><span class="section-mark"></span>常用英雄池对比（前 4）</h2><span class="muted small">${escapeHtml(evName)} </span></div>
         <div class="cmp-pools-grid">
           <div class="cmp-pool-col"><div class="an-subhead"><strong class="blue-txt">${escapeHtml(pA.name)} · 招牌英雄</strong><span class="muted">${pA.champs.size} 位</span></div><div class="recent-champ-list">${topChamps(pA)}</div></div>
           <div class="cmp-pool-col"><div class="an-subhead"><strong class="red-txt">${escapeHtml(pB.name)} · 招牌英雄</strong><span class="muted">${pB.champs.size} 位</span></div><div class="recent-champ-list">${topChamps(pB)}</div></div>
@@ -1826,7 +1826,7 @@ const RFTVAnalytics = (() => {
           </section>
 
           <section class="panel an-panel">
-            <div class="panel-heading"><h2><span class="section-mark"></span>同位置对位克制矩阵</h2><span class="muted small">点击对手英雄跳转档案</span></div>
+            <div class="panel-heading"><h2><span class="section-mark"></span>同位置对位克制矩阵</h2></div>
             <div class="an-table-wrap">
               <table class="an-matrix-table">
                 <thead><tr><th class="col-hero">对位英雄</th><th>交手</th><th>胜率</th><th>RIX 对位差</th></tr></thead>
@@ -1844,7 +1844,7 @@ const RFTVAnalytics = (() => {
         </div>
 
         <section class="panel an-panel">
-          <div class="panel-heading"><h2><span class="section-mark"></span>代表名局（单局 RIX Top ${topGames.length}）</h2><span class="muted small">点击直达单局战报与回放</span></div>
+          <div class="panel-heading"><h2><span class="section-mark"></span>代表名局（单局 RIX Top ${topGames.length}）</h2></div>
           <div class="an-table-wrap">
             <table class="an-matrix-table">
               <thead><tr><th>赛事</th><th class="col-hero">使用者</th><th>对阵</th><th>K-D-A</th><th>赛果</th><th>RIX</th><th>战报</th></tr></thead>

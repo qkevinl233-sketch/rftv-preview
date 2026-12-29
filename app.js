@@ -167,7 +167,7 @@ function listPage(schedule) {
   matches = sortMatches(matches, !schedule);
   const group = schedule && query.get("group") === "event" ? "event" : "date";
   const toggle = "";
-  const sort = schedule ? `<div class="segmented" aria-label="赛程分组"><button data-group="event" aria-pressed="${group === "event"}">按赛事</button><button data-group="time" aria-pressed="${group === "date"}">按时间</button></div>` : `<span class="small">按比赛日期倒序</span>`;
+  const sort = schedule ? `<div class="segmented" aria-label="赛程分组"><button data-group="event" aria-pressed="${group === "event"}">按赛事</button><button data-group="time" aria-pressed="${group === "date"}">按时间</button></div>` : ``;
   main.innerHTML = `${pageHeading(title, "", schedule ? "SCHEDULE" : "RESULTS")}
     <div class="page-grid listing-layout"><div><div class="toolbar">${sort}${toggle}</div>
       ${panel(schedule ? "即将进行的比赛" : "已结束的比赛", matches.length ? groupedMatches(matches, group) : emptyState(schedule ? "暂无已确认赛程" : "没有符合条件的比赛", "可调整右侧筛选，或查看其他比赛。", schedule ? "/results" : "/results", "查看全部赛果"))}
@@ -316,11 +316,11 @@ function draftHtml(match, game) {
   return `<details ${location.hash==="#draft"?"open":""} id="draft" class="panel draft-panel bp-collapsible">
     <summary class="panel-heading bp-summary">
       <h2><span class="section-mark" aria-hidden="true"></span>第 ${game.number} 局 BP ${demoPill(match)}</h2>
-      <span class="bp-summary-right">${game.patch ? `<span class="bp-sum-ver">v${escapeHtml(game.patch)}</span>` : ""}<span class="bp-toggle-hint">点击展开 / 收起 ▾</span></span>
+      <span class="bp-summary-right">${game.patch ? `<span class="bp-sum-ver">v${escapeHtml(game.patch)}</span>` : ""}<span class="bp-toggle-hint">▾</span></span>
     </summary>
     <div class="bp-body">
       ${fearlessHtml(match, game)}
-      ${game.draft_status === "partial" ? '<p class="draft-missing">BP 记录不完整 · 下方仅展示已确认的动作，序号保留原顺序。</p>' : ""}
+      ${game.draft_status === "partial" ? '<p class="draft-missing">BP 记录不完整，保留原序号。</p>' : ""}
       ${horizontalDraft(game)}
       <div class="mobile-draft-timeline">${body}</div>
       <div class="bp-foot-actions"><button class="text-button" data-share>复制本局 BP 链接</button></div>
@@ -559,7 +559,7 @@ async function fetchCatalog() {
     const controller=new AbortController();
     const timer=setTimeout(()=>controller.abort(),20000);
     try {
-      const response=await fetch("/rftv-preview/catalog.json?v=f99e62072f1582bb",{signal:controller.signal,cache:i?"reload":"default"});
+      const response=await fetch("/rftv-preview/catalog.json?v=ddd83ea18cfd5b99",{signal:controller.signal,cache:i?"reload":"default"});
       if (!response.ok) throw new Error("Catalog HTTP "+response.status);
       return await response.json();
     } catch(error) {
