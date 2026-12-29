@@ -1645,3 +1645,268 @@
   .cmp-pools-grid { grid-template-columns: 1fr; }
   .skeleton-grid { grid-template-columns: 1fr; }
 }
+
+
+/* =========================================================
+   MSI 2026, CHAMPION PROFILE, LANE DIFF, CROSS-EVENT TREND & HEADER TOOLBARS
+   ========================================================= */
+.page-heading-flex {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+.ph-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.hero-link {
+  color: inherit;
+  text-decoration: none;
+  transition: color 0.12s;
+}
+.hero-link:hover,
+a.rc-hero:hover,
+a.tc-pill:hover,
+a.eco-t-card:hover {
+  color: var(--link, #9e731e);
+}
+a.tc-pill,
+a.eco-t-card {
+  text-decoration: none;
+  color: inherit;
+}
+a.eco-t-card:hover {
+  border-color: #c49635;
+}
+
+/* MSI Podium Bar */
+.msi-podium {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px 20px;
+  padding: 12px 16px;
+}
+.msi-podium-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.msi-podium-item b {
+  font-size: 13px;
+  color: var(--text);
+}
+.msi-podium .an-act-btn {
+  margin-left: auto;
+}
+
+/* Cross-Event RIX Trend Strip */
+.cross-ev-strip {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 9px 14px;
+  border-bottom: 1px solid var(--line, #e2e5eb);
+  background: var(--heading, #f6f7f9);
+  flex-wrap: wrap;
+}
+.ce-title {
+  font-size: 11.5px;
+  font-weight: 700;
+  color: var(--muted, #646d7a);
+  white-space: nowrap;
+}
+.ce-track {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.ce-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 10px;
+  border: 1px solid var(--line, #d4d8e0);
+  background: var(--panel, #ffffff);
+  color: var(--text, #1c2026);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+.ce-pill.active {
+  border-color: #c49635;
+  background: rgba(196, 150, 53, 0.10);
+}
+.ce-ev { font-weight: 700; }
+.ce-pill small { color: var(--muted, #646d7a); font-size: 11px; }
+.ce-delta { font-style: normal; font-weight: 700; margin-left: 3px; }
+.ce-arrow { color: var(--muted, #646d7a); font-weight: 700; }
+
+/* Match 5-Role Lane Diff Strip */
+.lane-diff-wrap {
+  border-top: 1px solid var(--line, #e2e5eb);
+  padding: 12px 14px 14px;
+  background: var(--base, #fafbfc);
+}
+.ld-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 8px;
+  font-size: 12.5px;
+}
+.ld-list {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+.ld-row {
+  display: grid;
+  grid-template-columns: minmax(90px, 1fr) auto minmax(90px, 1fr);
+  align-items: center;
+  gap: 10px;
+  padding: 6px 10px;
+  background: var(--panel, #ffffff);
+  border: 1px solid var(--line, #e2e5eb);
+  font-size: 12.5px;
+}
+.ld-side {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+.ld-side.right {
+  justify-content: flex-end;
+  text-align: right;
+}
+.ld-side strong {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ld-cicon {
+  display: inline-flex;
+  flex: none;
+}
+.ld-cicon img {
+  width: 22px;
+  height: 22px;
+  border-radius: 2px;
+}
+.ld-center {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.ld-role {
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--muted, #646d7a);
+  min-width: 28px;
+  text-align: center;
+}
+.ld-pills {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+.ld-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 6px;
+  border-radius: 2px;
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  border: 1px solid var(--line, #d4d8e0);
+  background: var(--heading, #f6f7f9);
+}
+.ld-pill i { font-style: normal; color: var(--muted, #646d7a); font-size: 10px; }
+.ld-pill.left { border-color: rgba(45, 118, 210, 0.4); background: rgba(45, 118, 210, 0.08); }
+.ld-pill.left b { color: #2465b8; }
+.ld-pill.right { border-color: rgba(212, 69, 69, 0.4); background: rgba(212, 69, 69, 0.08); }
+.ld-pill.right b { color: #c43c3c; }
+
+/* Champion Profile Page (/champions/:id) */
+.champ-hero-banner {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 14px 16px;
+  border-bottom: 1px solid var(--line, #e2e5eb);
+  flex-wrap: wrap;
+}
+.chb-avatar {
+  width: 58px;
+  height: 58px;
+  border: 2px solid #c49635;
+  object-fit: cover;
+  flex: none;
+}
+.chb-title {
+  flex: 1;
+  min-width: 160px;
+}
+.chb-title h1 {
+  margin: 0 0 6px;
+  font-size: 20px;
+  line-height: 1.2;
+}
+.chb-title h1 small {
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--muted, #646d7a);
+  margin-left: 6px;
+}
+.champ-role-pills {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.champ-split-2 {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+}
+
+/* Dark Theme Overrides */
+[data-theme="dark"] .cross-ev-strip { background: #1c212a; border-color: #2c3340; }
+[data-theme="dark"] .ce-pill { background: #151920; border-color: #303846; color: #ebecef; }
+[data-theme="dark"] .ce-pill.active { border-color: #e6c373; background: rgba(230, 195, 115, 0.12); }
+[data-theme="dark"] .lane-diff-wrap { background: #14181f; border-color: #2b323f; }
+[data-theme="dark"] .ld-row { background: #1b2029; border-color: #2d3543; }
+[data-theme="dark"] .ld-pill { background: #232936; border-color: #353f4e; }
+[data-theme="dark"] .ld-pill.left { background: rgba(59, 130, 246, 0.16); border-color: rgba(96, 165, 250, 0.35); }
+[data-theme="dark"] .ld-pill.left b { color: #93c5fd; }
+[data-theme="dark"] .ld-pill.right { background: rgba(239, 68, 68, 0.16); border-color: rgba(248, 113, 113, 0.35); }
+[data-theme="dark"] .ld-pill.right b { color: #fca5a5; }
+[data-theme="dark"] .champ-hero-banner { border-color: #2c3340; }
+
+/* Mobile (<= 640px) */
+@media (max-width: 720px) {
+  .champ-split-2 { grid-template-columns: 1fr; }
+  .ld-row {
+    grid-template-columns: 1fr 1fr;
+    gap: 5px 8px;
+    padding: 7px 8px;
+  }
+  .ld-side.left { order: 1; }
+  .ld-side.right { order: 2; }
+  .ld-center {
+    order: 3;
+    grid-column: 1 / -1;
+    justify-content: space-between;
+    padding-top: 4px;
+    border-top: 1px dashed var(--line, #e2e5eb);
+  }
+  .ld-pills { gap: 4px; flex-wrap: wrap; }
+  .msi-podium .an-act-btn { margin-left: 0; width: 100%; justify-content: center; }
+}

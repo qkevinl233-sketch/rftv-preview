@@ -10,7 +10,7 @@ function eventFacts(event,matches) {
   return `<div class="event-facts">${[["比赛日期",date],["总奖金",money(details?.prize??event.prize)],["参赛队伍",count?count+" 支":"—"]].map(([k,v])=>`<div><small>${k}</small><strong>${escapeHtml(v)}</strong></div>`).join("")}</div>`;
 }
 const eventLogos={
-  "lgc-s4":"lgc.jpg","worlds-2026":"worlds.png","first-stand-2027":"first-stand.png",
+  "lgc-s4":"lgc.jpg","worlds-2026":"worlds.png","msi-2026":"msi.png","first-stand-2027":"first-stand.png",
   "msi-2027":"msi.png","riot-117682466379299911":"lec.png","riot-117710290554180417":"cblol.png"
 };
 function eventCard(event) {
@@ -23,7 +23,7 @@ function eventCard(event) {
 }
 function eventsPage() {
   document.title="赛事 · 峡谷赛程";
-  main.innerHTML=pageHeading("赛事","","EVENTS")+`<div class="event-stack">${Object.entries(eventStates).map(([status,label])=>{
+  main.innerHTML=`<div class="page-heading page-heading-flex"><div><small>EVENTS</small><h1>赛事</h1></div><div class="ph-actions"><a class="an-act-btn" href="/events?archive=1">历届赛事与转会 →</a></div></div>`+`<div class="event-stack">${Object.entries(eventStates).map(([status,label])=>{
     const rows=catalog.events.filter(e=>!e.demo&&e.status===status);
     return panel(label,rows.length?rows.map(eventCard).join(""):`<p class="placeholder">暂无${label}的赛事</p>`);
   }).join("")}</div>`;
@@ -273,6 +273,11 @@ function eventPage(id){
     const honorsPanel=typeof RFTVAnalytics!=="undefined"?RFTVAnalytics.renderEventHonorsPanel(id):"";
     const ecoTeaser=typeof RFTVAnalytics!=="undefined"?RFTVAnalytics.renderWorldsOverviewTeaser():"";
     content=awardBoard(detail,all)+honorsPanel+playoffs(all)+swissPanel(all,sim)+ecoTeaser+highlights()+photos()+participants(detail.placements.map(r=>r.team));
+  }else if(all.some(m=>m.status==="finished")){
+    const finished=sortMatches(all.filter(m=>m.status==="finished"),true);
+    const honorsPanel=typeof RFTVAnalytics!=="undefined"?RFTVAnalytics.renderEventHonorsPanel(id):"";
+    const champRow=detail?.placements?.length?panel("最终冠亚军",`<div class="msi-podium">${detail.placements.map(pl=>`<div class="msi-podium-item rank-${escapeHtml(pl.rank)}"><b>${pl.rank==="1"?"🏆 冠军":"🥈 亚军"}</b>${teamLink(pl.team)}</div>`).join("")}<a class="an-act-btn primary" href="/events/${escapeHtml(id)}?tab=stats">查看完整 RIX 数据大盘 →</a></div>`):"";
+    content=champRow+honorsPanel+panel(`全部赛果 · ${finished.length} 场系列赛`,groupedMatches(finished,"round"))+participants([...new Set(all.flatMap(m=>m.teams))]);
   }else{
     const upcoming=all.filter(m=>m.status!=="finished");
     content=panel("赛事安排",upcoming.length?groupedMatches(upcoming):emptyState("对阵待公布",event.note))+

@@ -22,7 +22,6 @@ const Scout=(()=>{
   const [,type,id]=path.split("/"),q=new URLSearchParams(location.search);
   if(path==="/events"){
    if(q.has("archive"))return archive(q);
-   bar(archiveLink());
   }
   if(type==="events"&&id&&events[id]){
    const ids=uniq(eventMatches(id).flatMap(m=>m.teams));
@@ -48,7 +47,6 @@ const Scout=(()=>{
   }
   if(path==="/players"){
    if(q.has("compare"))return compare(q);
-   bar(row(link("/compare","1v1 雷达对比"),link("/players?compare=1","同位置小局对比")));
   }
   if(type==="players"&&id&&Object.hasOwn(directoryData.players,id)){
    timeline(id);

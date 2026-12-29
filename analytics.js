@@ -455,9 +455,12 @@ const RFTVAnalytics = (() => {
       ];
     }
 
-    // Compute HLTV-style Tournament MVP (Gold) + up to 5 EVPs (Silver)
+    // Compute HLTV-style Tournament MVP (Gold, from Finalists / Champion priority) + up to 5 EVPs (Silver)
     const eligible = [...players.values()].filter(p => p.games >= 4 && p.extGames > 0);
     const hasKnockout = eligible.some(p => p.koGames >= 3);
+    const placements = catalog?.event_details?.[eventId]?.placements || [];
+    const champTeam = placements.find(pl => String(pl.rank) === "1")?.team || "";
+    const runnerTeam = placements.find(pl => String(pl.rank) === "2")?.team || "";
     const honorPool = eligible
       .filter(p => !hasKnockout || p.koGames >= 3)
       .map(p => {
@@ -466,9 +469,16 @@ const RFTVAnalytics = (() => {
         return { ...p, koRix, honorScore };
       })
       .sort((a, b) => b.honorScore - a.honorScore);
+    let mvp = honorPool[0] || null;
+    if (champTeam && honorPool.length) {
+      const champCand = honorPool.find(p => p.team === champTeam);
+      const runnerCand = runnerTeam ? honorPool.find(p => p.team === runnerTeam) : null;
+      if (champCand && (!runnerCand || champCand.honorScore >= runnerCand.honorScore - 0.08)) mvp = champCand;
+      else if (runnerCand) mvp = runnerCand;
+    }
     const honors = {
-      mvp: honorPool[0] || null,
-      evps: honorPool.slice(1, 6),
+      mvp,
+      evps: honorPool.filter(p => !mvp || p.pid !== mvp.pid).slice(0, 5),
     };
 
     const result = {
@@ -487,7 +497,7 @@ const RFTVAnalytics = (() => {
   function heroIcon(championId) {
     const hero = catalog.champions[championId];
     const name = hero?.name || championId || "待确认";
-    return `<span class="champion-mini" title="${escapeHtml(name)}"><span aria-hidden="true">${escapeHtml(name.slice(0, 2))}</span>${hero?.image ? `<img src="${escapeHtml(hero.image)}" alt="${escapeHtml(name)}" decoding="sync" onerror="this.remove()">` : ""}</span>`;
+    return `<span class="champion-mini" title="${escapeHtml(name)}"><span aria-hidden="true">${escapeHtml(name.slice(0, 2))}</span>${hero?.image ? `<img src="${escapeHtml(hero.image)}" alt="${escapeHtml(name)}" decoding="sync" data-remove-broken>` : ""}</span>`;
   }
 
   function rixClass(v) {
@@ -831,6 +841,25 @@ const RFTVAnalytics = (() => {
       ? `<select class="an-ev-sel" data-player-event-sel="${escapeHtml(playerId)}" aria-label="切换赛事数据">${pEvents.map(ev => `<option value="${escapeHtml(ev.id)}" ${ev.id === activeEventId ? "selected" : ""}>${escapeHtml(ev.name)} (${ev.games}局)</option>`).join("")}</select>`
       : `<span class="muted small">RIX v1.3 · GPR 修正</span>`;
 
+    // Cross-event RIX trend strip when player competed in >= 2 major tournaments (e.g. MSI 2026 + Worlds 2026)
+    const crossEventHtml = pEvents.length >= 2 ? (() => {
+      const chrono = [...pEvents].reverse(); // oldest -> newest (e.g. MSI 2026 -> Worlds 2026)
+      const items = chrono.map((ev, idx) => {
+        const dEv = ensure(ev.id);
+        const pe = dEv.players.get(String(playerId));
+        if (!pe) return "";
+        const prev = idx > 0 ? ensure(chrono[idx - 1].id).players.get(String(playerId)) : null;
+        const delta = prev ? pe.rix - prev.rix : null;
+        const deltaHtml = delta != null ? `<em class="ce-delta ${delta >= 0 ? "pos" : "neg"}">${delta >= 0 ? "↑+" : "↓"}${delta.toFixed(2)}</em>` : "";
+        return `<button type="button" class="ce-pill ${ev.id === activeEventId ? "active" : ""}" data-player-event-jump="${escapeHtml(playerId)}" data-ev-target="${escapeHtml(ev.id)}">
+          <span class="ce-ev">${escapeHtml(ev.name)}</span>
+          <strong class="${rixClass(pe.rix)}">RIX ${pe.rix.toFixed(2)}</strong>
+          <small>${pe.games}局 · 胜率 ${pe.winRate.toFixed(0)}% ${deltaHtml}</small>
+        </button>`;
+      }).filter(Boolean).join('<span class="ce-arrow" aria-hidden="true">→</span>');
+      return items ? `<div class="cross-ev-strip"><span class="ce-title">跨赛事走势</span><div class="ce-track">${items}</div></div>` : "";
+    })() : "";
+
     const radarAndForm = `<div id="player-analytics-root" class="an-event-stack"><section class="panel an-panel">
       <div class="panel-heading">
         <h2><span class="section-mark"></span>${escapeHtml(activeEventName)} 5+1 能力画像与近期发挥</h2>
@@ -840,6 +869,7 @@ const RFTVAnalytics = (() => {
           <button type="button" class="an-act-btn primary" data-share-card="player" data-sc-pid="${escapeHtml(playerId)}" data-sc-event="${escapeHtml(activeEventId)}">生成战报图</button>
         </div>
       </div>
+      ${crossEventHtml}
       ${kpiHtml}
       <div class="an-split-2">
         <div class="an-col-hex">
@@ -858,7 +888,7 @@ const RFTVAnalytics = (() => {
               const wr = (c.wins * 100) / c.games;
               const avgRix = c.rixSum / c.games;
               return `<div class="rc-row">
-                <div class="rc-hero">${heroIcon(c.id)}<span>${escapeHtml(catalog.champions[c.id]?.name || c.id)}</span></div>
+                <a class="rc-hero hero-link" href="/champions/${encodeURIComponent(c.id)}">${heroIcon(c.id)}<span>${escapeHtml(catalog.champions[c.id]?.name || c.id)}</span></a>
                 <span class="rc-g">${c.games} 局</span>
                 <b class="rc-wr ${wr >= 50 ? "pos" : "neg"}">${wr.toFixed(0)}%</b>
                 <span class="rc-kda">RIX <b class="${rixClass(avgRix)}">${avgRix.toFixed(2)}</b></span>
@@ -937,7 +967,7 @@ const RFTVAnalytics = (() => {
             ${enriched.map(c => {
               const pct = Math.round((c.games * 100) / maxG);
               return `<tr>
-                <td class="col-hero"><div class="hero-cell">${heroIcon(c.id)}<strong>${escapeHtml(catalog.champions[c.id]?.name || c.id)}</strong></div></td>
+                <td class="col-hero"><a class="hero-cell hero-link" href="/champions/${encodeURIComponent(c.id)}">${heroIcon(c.id)}<strong>${escapeHtml(catalog.champions[c.id]?.name || c.id)}</strong></a></td>
                 <td class="col-bar"><div class="bar-track"><i class="bar-fill" style="width:${pct}%"></i><span>${c.games} 局</span></div></td>
                 <td class="num">${c.wins} - ${c.games - c.wins}</td>
                 <td class="num"><b class="${c.wr >= 50 ? "pos" : "neg"}">${c.wr.toFixed(0)}%</b></td>
@@ -953,8 +983,16 @@ const RFTVAnalytics = (() => {
     </section>`;
   }
 
-  function renderTeamSection(teamId) {
-    const data = ensure("worlds-2026");
+  function renderTeamSection(teamId, eventId = "") {
+    const avail = getAvailableEvents().filter(ev => {
+      const d = ensure(ev.id);
+      const td = d.teams.get(teamId);
+      return td && td.games > 0;
+    });
+    if (!avail.length) return "";
+    const activeEventId = (eventId && avail.some(e => e.id === eventId)) ? eventId : avail[0].id;
+    const evName = events?.[activeEventId]?.short || events?.[activeEventId]?.name || activeEventId;
+    const data = ensure(activeEventId);
     const t = data.teams.get(teamId);
     if (!t || !t.games) return "";
 
@@ -972,7 +1010,7 @@ const RFTVAnalytics = (() => {
       const tag = href ? "a" : "div";
       return `<${tag}${href} class="team-starter-card" title="${escapeHtml(`${rolesCN[pl.role]} · ${pl.name}`)}">
         <span class="ts-role">${rolesCN[pl.role]}${pStats ? ` · RIX ${pStats.rix.toFixed(2)}` : ""}</span>
-        <img class="ts-photo" src="${escapeHtml(photo)}" alt="${escapeHtml(pl.name)}" loading="lazy" onerror="this.src='/rftv-preview/assets/player-placeholder.svg'">
+        <img class="ts-photo" src="${escapeHtml(photo)}" alt="${escapeHtml(pl.name)}" loading="lazy" data-fallback="/rftv-preview/assets/player-placeholder.svg">
         <div class="ts-bot">
           <strong>${escapeHtml(pl.name)}</strong>
           ${topChamp ? `<span class="ts-champ">${heroIcon(topChamp)}<em>${escapeHtml(catalog.champions[topChamp]?.name || topChamp)}</em></span>` : ""}
@@ -997,14 +1035,18 @@ const RFTVAnalytics = (() => {
     const redWr = t.redGames ? (t.redWins * 100) / t.redGames : 0;
     const wr = (t.wins * 100) / t.games;
 
-    return `<section class="panel an-panel">
-      <div class="panel-heading"><h2><span class="section-mark"></span>2026 世界赛首发阵容</h2><span class="muted small">顶部标注 RIX 表现分 · 点击看个人画像</span></div>
+    const teamEvPicker = avail.length > 1
+      ? `<select class="an-ev-sel" data-team-event-sel="${escapeHtml(teamId)}" aria-label="切换赛事数据">${avail.map(ev => `<option value="${escapeHtml(ev.id)}" ${ev.id === activeEventId ? "selected" : ""}>${escapeHtml(ev.name)}</option>`).join("")}</select>`
+      : `<span class="muted small">顶部标注 RIX 表现分 · 点击看个人画像</span>`;
+
+    return `<div id="team-analytics-root" class="an-event-stack"><section class="panel an-panel">
+      <div class="panel-heading"><h2><span class="section-mark"></span>${escapeHtml(evName)} 首发阵容</h2><div class="an-head-actions">${teamEvPicker}</div></div>
       <div class="team-starters-grid">${starterCards}</div>
     </section>
     <section class="panel an-panel">
-      <div class="panel-heading"><h2><span class="section-mark"></span>战队六维风格与资源分配</h2><span class="muted small">2026 世界赛 ${t.games} 局真实统计</span></div>
+      <div class="panel-heading"><h2><span class="section-mark"></span>战队六维风格与资源分配</h2><span class="muted small">${escapeHtml(evName)} ${t.games} 局真实统计</span></div>
       <div class="an-kpi-strip">
-        <div><small>世界赛总战绩</small><strong class="${wr >= 50 ? "pos" : "neg"}">${t.wins}胜 ${t.games - t.wins}负 (${wr.toFixed(1)}%)</strong></div>
+        <div><small>${escapeHtml(evName)} 战绩</small><strong class="${wr >= 50 ? "pos" : "neg"}">${t.wins}胜 ${t.games - t.wins}负 (${wr.toFixed(1)}%)</strong></div>
         <div><small>蓝方胜率</small><strong>${t.blueGames ? `${blueWr.toFixed(0)}% (${t.blueWins}/${t.blueGames})` : "—"}</strong></div>
         <div><small>红方胜率</small><strong>${t.redGames ? `${redWr.toFixed(0)}% (${t.redWins}/${t.redGames})` : "—"}</strong></div>
         <div><small>场均时长</small><strong>${Math.floor(t.avgMins)}:${String(Math.round((t.avgMins % 1) * 60)).padStart(2, "0")}</strong></div>
@@ -1013,7 +1055,7 @@ const RFTVAnalytics = (() => {
       </div>
       <div class="an-split-2">
         <div class="an-col-hex">
-          ${renderHexRadar(t.radar, `世界赛 ${data.teams.size} 队均值`)}
+          ${renderHexRadar(t.radar, `${evName} ${data.teams.size} 队均值`)}
         </div>
         <div class="an-col-form">
           <div class="an-subhead"><strong>队内资源分配（伤害占比 vs 经济占比）</strong><span class="muted">识别核心输出位</span></div>
@@ -1022,12 +1064,12 @@ const RFTVAnalytics = (() => {
           <div class="team-champ-pills">
             ${topTeamChamps.map(c => {
               const cwr = (c.wins * 100) / c.games;
-              return `<span class="tc-pill">${heroIcon(c.id)}<b>${escapeHtml(catalog.champions[c.id]?.name || c.id)}</b><small>${c.games}局 · <em class="${cwr >= 50 ? "pos" : "neg"}">${cwr.toFixed(0)}%</em></small></span>`;
+              return `<a class="tc-pill" href="/champions/${encodeURIComponent(c.id)}">${heroIcon(c.id)}<b>${escapeHtml(catalog.champions[c.id]?.name || c.id)}</b><small>${c.games}局 · <em class="${cwr >= 50 ? "pos" : "neg"}">${cwr.toFixed(0)}%</em></small></a>`;
             }).join("")}
           </div>
         </div>
       </div>
-    </section>`;
+    </section></div>`;
   }
 
   function renderWorldsEventStats(roleFilter = "all", sortCol = "bpRate", sortDir = "desc", leaderMetric = "rix", eventId = "worlds-2026") {
@@ -1116,7 +1158,7 @@ const RFTVAnalytics = (() => {
               const bWr = c.bluePicks ? `${c.blueWr.toFixed(0)}% <small class="muted">(${c.bluePicks})</small>` : "—";
               const rWr = c.redPicks ? `${c.redWr.toFixed(0)}% <small class="muted">(${c.redPicks})</small>` : "—";
               return `<tr>
-                <td class="col-hero"><div class="hero-cell">${heroIcon(c.id)}<strong>${escapeHtml(catalog.champions[c.id]?.name || c.id)}</strong></div></td>
+                <td class="col-hero"><a class="hero-cell hero-link" href="/champions/${encodeURIComponent(c.id)}?event=${encodeURIComponent(eventId)}">${heroIcon(c.id)}<strong>${escapeHtml(catalog.champions[c.id]?.name || c.id)}</strong></a></td>
                 <td class="col-bar"><div class="bar-track"><i class="bar-fill" style="width:${Math.min(100, c.bpRate).toFixed(1)}%"></i><span>${c.bpRate.toFixed(1)}%</span></div></td>
                 <td class="num">${c.pick}</td>
                 <td class="num muted">${c.ban}</td>
@@ -1233,13 +1275,13 @@ const RFTVAnalytics = (() => {
     return `<section class="panel an-panel">
       <div class="panel-heading"><h2><span class="section-mark"></span>版本英雄生态快览 · ${data.totalGames} 局</h2><a href="/events/worlds-2026?tab=stats">查看完整生态与 RIX 榜单 →</a></div>
       <div class="eco-teaser-grid">
-        ${top6.map(c => `<div class="eco-t-card">
+        ${top6.map(c => `<a class="eco-t-card" href="/champions/${encodeURIComponent(c.id)}?event=worlds-2026">
           ${heroIcon(c.id)}
           <div class="eco-t-info">
             <strong>${escapeHtml(catalog.champions[c.id]?.name || c.id)}</strong>
             <small>BP <b>${c.bp.toFixed(0)}%</b> · ${c.pick}选 ${c.ban}禁 · 胜率 <em class="${c.wr >= 50 ? "pos" : "neg"}">${c.pick ? c.wr.toFixed(0) + "%" : "—"}</em></small>
           </div>
-        </div>`).join("")}
+        </a>`).join("")}
       </div>
     </section>`;
   }
@@ -1282,47 +1324,95 @@ const RFTVAnalytics = (() => {
 
     const update = () => {
       if (!catalog) return hide();
-      const q = input.value.trim().toLowerCase();
+      const rawQ = input.value.trim();
+      const q = rawQ.toLowerCase();
       if (!q) return hide();
-      const data = ensure("worlds-2026");
-      const pDetails = catalog.player_details || {};
+      const tokens = q.split(/\s+/).filter(Boolean);
+      const availEvs = getAvailableEvents();
+      const allDatas = availEvs.map(ev => ({ ev, data: ensure(ev.id) }));
+      const primaryData = allDatas[0]?.data || ensure("worlds-2026");
 
+      // 1. Match series search (supports multi-word e.g. "BLG GEN", "HLE BLG", "决赛", "MSI")
+      const matchedSeries = (catalog.matches || [])
+        .filter(m => !m.demo && m.teams?.length === 2)
+        .filter(m => {
+          const t0 = teams[m.teams[0]], t1 = teams[m.teams[1]];
+          const ev = events[m.event_id];
+          const hay = [
+            t0?.short, t0?.name, m.teams[0],
+            t1?.short, t1?.name, m.teams[1],
+            m.round, ev?.short, ev?.name, m.event_id,
+          ].filter(Boolean).join(" ").toLowerCase();
+          return tokens.every(tok => hay.includes(tok));
+        })
+        .sort((a, b) => Date.parse(b.start || 0) - Date.parse(a.start || 0))
+        .slice(0, 4);
+
+      // 2. Teams
       const matchedTeams = Object.values(teams || {})
         .filter(t => !t.demo && (t.short.toLowerCase().includes(q) || t.name.toLowerCase().includes(q) || t.id.includes(q)))
         .slice(0, 3);
 
-      const matchedPlayers = [...data.players.values()]
+      // 3. Players merged across Worlds 2026 + MSI 2026 (dedup by pid, prefer primary event)
+      const pMap = new Map();
+      for (const { ev, data } of allDatas) {
+        for (const p of data.players.values()) {
+          if (!pMap.has(p.pid)) pMap.set(p.pid, { ...p, evShort: ev.name });
+        }
+      }
+      const matchedPlayers = [...pMap.values()]
         .filter(p => p.name.toLowerCase().includes(q) || (teams[p.team]?.short || "").toLowerCase().includes(q))
         .sort((a, b) => (a.name.toLowerCase().startsWith(q) ? -1 : 1) - (b.name.toLowerCase().startsWith(q) ? -1 : 1) || b.rix - a.rix)
         .slice(0, 5);
 
+      // 4. Champions -> direct link to /champions/:id with combined BP%
+      const totalAllGames = allDatas.reduce((s, x) => s + x.data.totalGames, 0);
       const matchedChamps = Object.entries(catalog.champions || {})
         .filter(([id, c]) => id.toLowerCase().includes(q) || (c.name || "").toLowerCase().includes(q))
-        .slice(0, 3);
+        .slice(0, 4);
 
       let html = "";
+      if (matchedSeries.length && (tokens.length >= 2 || /决赛|半决赛|八强|入围|瑞士|msi|世界赛|老头杯/i.test(q) || (!matchedPlayers.length && !matchedChamps.length))) {
+        html += `<div class="sd-group">比赛对阵</div>` + matchedSeries.map(m => {
+          const [a, b] = m.teams;
+          const sc = m.score ? `${m.score[0]} : ${m.score[1]}` : "未开赛";
+          const evShort = events[m.event_id]?.short || m.event_id;
+          return `<a class="sd-item" href="/matches/${encodeURIComponent(m.id)}">${emblem(a)}<span class="sd-main"><b>${escapeHtml(teams[a]?.short || a)} vs ${escapeHtml(teams[b]?.short || b)} · ${sc}</b><small>${escapeHtml(evShort)} · ${escapeHtml(m.round || "")}</small></span><span class="sd-meta">战报 →</span></a>`;
+        }).join("");
+      }
       if (matchedTeams.length) {
         html += `<div class="sd-group">战队</div>` + matchedTeams.map(t =>
           `<a class="sd-item" href="/teams/${encodeURIComponent(t.id)}">${emblem(t.id)}<span class="sd-main"><b>${escapeHtml(t.short)}</b><small>${escapeHtml(t.name)}</small></span><span class="sd-meta">战队</span></a>`
         ).join("");
       }
       if (matchedPlayers.length) {
-        html += `<div class="sd-group">选手（2026 世界赛）</div>` + matchedPlayers.map(p => {
+        html += `<div class="sd-group">选手（大赛 RIX 档案）</div>` + matchedPlayers.map(p => {
           const href = String(p.pid).startsWith("name:") ? `/players?q=${encodeURIComponent(p.name)}` : `/players/${encodeURIComponent(p.pid)}`;
-          const ph = pDetails[p.pid]?.photo;
-          const thumb = ph ? `<img class="sd-thumb" src="${escapeHtml(ph)}" alt="">` : `<span class="sd-thumb mono">${escapeHtml(p.name.slice(0, 2))}</span>`;
-          return `<a class="sd-item" href="${href}">${thumb}<span class="sd-main"><b>${escapeHtml(p.name)}</b><small>${escapeHtml(teams[p.team]?.short || "")} · ${rolesCN[p.role] || ""}</small></span><span class="sd-rix ${rixClass(p.rix)}">RIX ${p.rix.toFixed(2)}</span></a>`;
+          const ph = playerPhoto(p.pid);
+          const thumb = `<img class="sd-thumb" src="${escapeHtml(ph)}" alt="" data-fallback="/rftv-preview/assets/player-placeholder.svg">`;
+          return `<a class="sd-item" href="${href}">${thumb}<span class="sd-main"><b>${escapeHtml(p.name)}</b><small>${escapeHtml(teams[p.team]?.short || "")} · ${rolesCN[p.role] || ""} · ${escapeHtml(p.evShort)}</small></span><span class="sd-rix ${rixClass(p.rix)}">RIX ${p.rix.toFixed(2)}</span></a>`;
         }).join("");
       }
       if (matchedChamps.length) {
-        html += `<div class="sd-group">英雄</div>` + matchedChamps.map(([cid, c]) => {
-          const chStat = data.champs.get(cid);
-          const bp = chStat && data.totalGames ? `BP ${(((chStat.pick + chStat.ban) * 100) / data.totalGames).toFixed(0)}%` : "世界赛生态";
-          return `<a class="sd-item" href="/events/worlds-2026?tab=stats">${heroIcon(cid)}<span class="sd-main"><b>${escapeHtml(c.name)}</b><small>${escapeHtml(cid)}</small></span><span class="sd-meta">${bp}</span></a>`;
+        html += `<div class="sd-group">英雄档案</div>` + matchedChamps.map(([cid, c]) => {
+          let picks = 0, bans = 0;
+          for (const { data } of allDatas) {
+            const st = data.champs.get(cid);
+            if (st) { picks += st.pick; bans += st.ban; }
+          }
+          const bp = totalAllGames && (picks + bans) ? `BP ${(((picks + bans) * 100) / totalAllGames).toFixed(0)}%` : "英雄档案";
+          return `<a class="sd-item" href="/champions/${encodeURIComponent(cid)}">${heroIcon(cid)}<span class="sd-main"><b>${escapeHtml(c.name)}</b><small>${escapeHtml(cid)}</small></span><span class="sd-meta">${bp}</span></a>`;
+        }).join("");
+      }
+      if (matchedSeries.length && !html.includes("比赛对阵")) {
+        html += `<div class="sd-group">相关对阵</div>` + matchedSeries.slice(0, 2).map(m => {
+          const [a, b] = m.teams;
+          const sc = m.score ? `${m.score[0]} : ${m.score[1]}` : "未开赛";
+          return `<a class="sd-item" href="/matches/${encodeURIComponent(m.id)}">${emblem(a)}<span class="sd-main"><b>${escapeHtml(teams[a]?.short || a)} vs ${escapeHtml(teams[b]?.short || b)} · ${sc}</b><small>${escapeHtml(events[m.event_id]?.short || "")} · ${escapeHtml(m.round || "")}</small></span><span class="sd-meta">战报</span></a>`;
         }).join("");
       }
       if (!html) {
-        html = `<a class="sd-item" href="/players?q=${encodeURIComponent(input.value.trim())}"><span class="sd-main"><b>搜索全部选手库 “${escapeHtml(input.value.trim())}”</b></span><span class="sd-meta">回车 →</span></a>`;
+        html = `<a class="sd-item" href="/players?q=${encodeURIComponent(rawQ)}"><span class="sd-main"><b>搜索全部选手库 “${escapeHtml(rawQ)}”</b></span><span class="sd-meta">回车 →</span></a>`;
       }
       drop.innerHTML = html;
       drop.hidden = false;
@@ -1371,7 +1461,7 @@ const RFTVAnalytics = (() => {
       const isMvp = kind === "mvp";
       return `<a href="${href}" class="honor-card ${isMvp ? "is-mvp" : "is-evp"}">
         <span class="honor-medal ${isMvp ? "gold" : "silver"}">${isMvp ? "★ MVP" : `EVP #${rankIdx + 1}`}</span>
-        <img class="honor-photo" src="${escapeHtml(ph)}" alt="${escapeHtml(p.name)}" loading="lazy" onerror="this.src='/rftv-preview/assets/player-placeholder.svg'">
+        <img class="honor-photo" src="${escapeHtml(ph)}" alt="${escapeHtml(p.name)}" loading="lazy" data-fallback="/rftv-preview/assets/player-placeholder.svg">
         <div class="honor-info">
           <strong>${escapeHtml(p.name)}</strong>
           <small>${escapeHtml(teams[p.team]?.short || p.team.toUpperCase())} · ${rolesCN[p.role] || ""}</small>
@@ -1469,7 +1559,7 @@ const RFTVAnalytics = (() => {
         </div>
         <div class="cmp-hero-strip">
           <a class="cmp-player blue" href="/players/${encodeURIComponent(pA.pid)}">
-            <img class="cmp-photo" src="${escapeHtml(phA)}" alt="${escapeHtml(pA.name)}" onerror="this.src='/rftv-preview/assets/player-placeholder.svg'">
+            <img class="cmp-photo" src="${escapeHtml(phA)}" alt="${escapeHtml(pA.name)}" data-fallback="/rftv-preview/assets/player-placeholder.svg">
             <div class="cmp-meta"><strong>${escapeHtml(pA.name)}</strong><small>${emblem(pA.team)} ${escapeHtml(teams[pA.team]?.short || "")} · ${rolesCN[pA.role] || ""} · ${pA.games}局</small></div>
             <div class="cmp-rix blue-txt"><span>RIX</span><b>${pA.rix.toFixed(2)}</b></div>
           </a>
@@ -1477,7 +1567,7 @@ const RFTVAnalytics = (() => {
           <a class="cmp-player red" href="/players/${encodeURIComponent(pB.pid)}">
             <div class="cmp-rix red-txt"><span>RIX</span><b>${pB.rix.toFixed(2)}</b></div>
             <div class="cmp-meta"><strong>${escapeHtml(pB.name)}</strong><small>${escapeHtml(teams[pB.team]?.short || "")} · ${rolesCN[pB.role] || ""} · ${pB.games}局 ${emblem(pB.team)}</small></div>
-            <img class="cmp-photo" src="${escapeHtml(phB)}" alt="${escapeHtml(pB.name)}" onerror="this.src='/rftv-preview/assets/player-placeholder.svg'">
+            <img class="cmp-photo" src="${escapeHtml(phB)}" alt="${escapeHtml(pB.name)}" data-fallback="/rftv-preview/assets/player-placeholder.svg">
           </a>
         </div>
         <div class="an-split-2">
@@ -1503,12 +1593,295 @@ const RFTVAnalytics = (() => {
     </div>`;
   }
 
+  /**
+   * Compact 5-Role Lane Diff Strip inside Match Stats (Gold / Damage / RIX Diff per lane)
+   */
+  function renderLaneDiffPanel(match, activeGame = null) {
+    if (!match || !match.teams || match.teams.length !== 2) return "";
+    const games = activeGame ? [activeGame] : (match.games || []).filter(g => g.lineups && g.kills);
+    if (!games.length) return "";
+    const [tA, tB] = match.teams;
+    const roleOrder = ["top", "jungle", "mid", "bot", "support"];
+    const hGames = catalog?.harness_games || {};
+    const fmtDiffK = v => {
+      if (v == null || !Number.isFinite(v)) return "—";
+      const abs = Math.abs(v);
+      const txt = abs >= 1000 ? `${(abs / 1000).toFixed(1)}k` : String(Math.round(abs));
+      return v > 0 ? `+${txt}` : v < 0 ? `-${txt}` : "0";
+    };
+
+    const rows = roleOrder.map(role => {
+      let nameA = "", nameB = "", champA = "", champB = "";
+      let goldA = 0, goldB = 0, dmgA = 0, dmgB = 0, hasAdv = true;
+      let rixSumA = 0, rixNA = 0, rixSumB = 0, rixNB = 0;
+
+      for (const g of games) {
+        const pA = (g.lineups?.[tA] || []).find(p => p.role === role);
+        const pB = (g.lineups?.[tB] || []).find(p => p.role === role);
+        if (!pA || !pB) continue;
+        nameA = pA.player; nameB = pB.player;
+        champA = pA.champion; champB = pB.champion;
+        const adv = g.advanced || hGames[g.id];
+        const extA = adv?.players?.find(x => x.player === pA.player);
+        const extB = adv?.players?.find(x => x.player === pB.player);
+        if (extA && extB && Number.isFinite(extA.gold) && Number.isFinite(extB.gold)) {
+          goldA += extA.gold; goldB += extB.gold;
+          dmgA += extA.damage || 0; dmgB += extB.damage || 0;
+        } else {
+          hasAdv = false;
+        }
+        const rtA = getGamePlayerRating(g.id, pA.player, match.event_id);
+        const rtB = getGamePlayerRating(g.id, pB.player, match.event_id);
+        if (rtA) { rixSumA += rtA.rix; rixNA++; }
+        if (rtB) { rixSumB += rtB.rix; rixNB++; }
+      }
+      if (!nameA || !nameB) return "";
+      const gDiff = hasAdv ? goldA - goldB : null;
+      const dDiff = hasAdv ? dmgA - dmgB : null;
+      const rDiff = (rixNA && rixNB) ? (rixSumA / rixNA) - (rixSumB / rixNB) : null;
+      const winSide = v => v == null || Math.abs(v) < 0.005 ? "even" : v > 0 ? "left" : "right";
+      const pill = (lbl, txt, side) => `<span class="ld-pill ${side}"><i>${lbl}</i><b>${txt}</b></span>`;
+      const cLinkA = activeGame && champA ? `<a class="ld-cicon" href="/champions/${encodeURIComponent(champA)}" title="${escapeHtml(catalog.champions[champA]?.name || champA)}">${heroIcon(champA)}</a>` : "";
+      const cLinkB = activeGame && champB ? `<a class="ld-cicon" href="/champions/${encodeURIComponent(champB)}" title="${escapeHtml(catalog.champions[champB]?.name || champB)}">${heroIcon(champB)}</a>` : "";
+
+      return `<div class="ld-row">
+        <div class="ld-side left">${cLinkA}<strong>${escapeHtml(nameA)}</strong></div>
+        <div class="ld-center">
+          <span class="ld-role">${rolesCN[role]}</span>
+          <div class="ld-pills">
+            ${pill("经济", fmtDiffK(gDiff), winSide(gDiff))}
+            ${pill("伤害", fmtDiffK(dDiff), winSide(dDiff))}
+            ${pill("RIX", rDiff != null ? `${rDiff > 0 ? "+" : ""}${rDiff.toFixed(2)}` : "—", winSide(rDiff))}
+          </div>
+        </div>
+        <div class="ld-side right"><strong>${escapeHtml(nameB)}</strong>${cLinkB}</div>
+      </div>`;
+    }).filter(Boolean).join("");
+
+    if (!rows) return "";
+    return `<div class="lane-diff-wrap">
+      <div class="ld-head">
+        <strong>同位置对位差（Lane Diff）</strong>
+        <span class="muted small">正值 = <em class="blue-txt">${escapeHtml(teams[tA]?.short || tA)}</em> 占优 · 负值 = <em class="red-txt">${escapeHtml(teams[tB]?.short || tB)}</em> 占优</span>
+      </div>
+      <div class="ld-list">${rows}</div>
+    </div>`;
+  }
+
+  /**
+   * Dedicated Champion Profile Page: /champions/:id
+   * Aggregates BP%, Blue/Red WR, Top Specialist Players by RIX, Lane Counter Matchups, and Signature Games.
+   */
+  function renderChampionPage(champId, eventScope = "all") {
+    const cInfo = catalog?.champions?.[champId];
+    if (!cInfo) return notFound();
+    const availEvs = getAvailableEvents();
+    const activeScope = (eventScope === "all" || availEvs.some(e => e.id === eventScope)) ? eventScope : "all";
+    const targetEvs = activeScope === "all" ? availEvs : availEvs.filter(e => e.id === activeScope);
+    const scopeName = activeScope === "all" ? "全部大赛" : (events?.[activeScope]?.short || activeScope);
+    document.title = `${cInfo.name} (${champId}) 英雄档案 · 峡谷赛程`;
+
+    let totalScopeGames = 0;
+    let picks = 0, bans = 0, wins = 0;
+    let bluePicks = 0, blueWins = 0, redPicks = 0, redWins = 0;
+    let kSum = 0, dSum = 0, aSum = 0, minsSum = 0, dmgSum = 0, advCount = 0;
+    const roleCounts = new Map();
+    const specialistMap = new Map();
+    const matchupMap = new Map();
+    const gameRecords = [];
+    const hGames = catalog?.harness_games || {};
+    const rosterMap = catalog?.rosters?.current || {};
+
+    for (const ev of targetEvs) {
+      const data = ensure(ev.id);
+      totalScopeGames += data.totalGames;
+      const evStat = data.champs.get(champId);
+      if (evStat) bans += evStat.ban;
+
+      const evMatches = (catalog.matches || []).filter(m => m.event_id === ev.id && m.status === "finished" && !m.demo);
+      for (const m of evMatches) {
+        for (const g of m.games || []) {
+          if (!g.lineups || !g.kills) continue;
+          const mins = parseMinutes(g.duration);
+          const adv = g.advanced || hGames[g.id];
+          for (const side of ["blue", "red"]) {
+            const tid = g[side];
+            const oppTid = side === "blue" ? g.red : g.blue;
+            const line = g.lineups[tid] || [];
+            const oppLine = g.lineups[oppTid] || [];
+            const pl = line.find(x => x.champion === champId);
+            if (!pl) continue;
+            const won = g.winner === tid;
+            picks++;
+            if (won) wins++;
+            if (side === "blue") { bluePicks++; if (won) blueWins++; }
+            else { redPicks++; if (won) redWins++; }
+
+            const [k, d, a] = pl.kda || [0, 0, 0];
+            kSum += k; dSum += d; aSum += a; minsSum += mins;
+            const ext = adv?.players?.find(x => x.player === pl.player);
+            if (ext && Number.isFinite(ext.damage)) { dmgSum += ext.damage; advCount++; }
+
+            roleCounts.set(pl.role, (roleCounts.get(pl.role) || 0) + 1);
+            const rt = getGamePlayerRating(g.id, pl.player, ev.id);
+            const rix = rt ? rt.rix : 1.0;
+
+            const pid = pl.profileId || rosterMap[String(pl.player || "").toLowerCase()] || `name:${pl.player}`;
+            const sp = specialistMap.get(pid) || { pid, name: pl.player, team: tid, role: pl.role, games: 0, wins: 0, k: 0, d: 0, a: 0, rixSum: 0 };
+            sp.games++; if (won) sp.wins++;
+            sp.k += k; sp.d += d; sp.a += a; sp.rixSum += rix; sp.team = tid;
+            specialistMap.set(pid, sp);
+
+            // Same-role lane matchup
+            const opp = oppLine.find(x => x.role === pl.role);
+            if (opp) {
+              const oppRt = getGamePlayerRating(g.id, opp.player, ev.id);
+              const mm = matchupMap.get(opp.champion) || { id: opp.champion, games: 0, wins: 0, rixDiffSum: 0 };
+              mm.games++; if (won) mm.wins++;
+              mm.rixDiffSum += rix - (oppRt ? oppRt.rix : 1.0);
+              matchupMap.set(opp.champion, mm);
+            }
+
+            gameRecords.push({
+              eventId: ev.id, eventShort: ev.name, matchId: m.id, gameNum: g.number,
+              date: m.start, team: tid, oppTeam: oppTid, player: pl.player, pid,
+              role: pl.role, k, d, a, won, rix, duration: g.duration, hasVod: !!g.vod,
+            });
+          }
+        }
+      }
+    }
+
+    const bpRate = totalScopeGames ? ((picks + bans) * 100) / totalScopeGames : 0;
+    const wr = picks ? (wins * 100) / picks : 0;
+    const bWr = bluePicks ? (blueWins * 100) / bluePicks : null;
+    const rWr = redPicks ? (redWins * 100) / redPicks : null;
+    const kda = picks ? (kSum + aSum) / Math.max(1, dSum) : 0;
+    const dpm = advCount && minsSum ? dmgSum / minsSum : 0;
+
+    const rolesSorted = [...roleCounts.entries()].sort((a, b) => b[1] - a[1]);
+    const specialists = [...specialistMap.values()]
+      .map(s => ({ ...s, wr: (s.wins * 100) / s.games, rix: s.rixSum / s.games, kda: (s.k + s.a) / Math.max(1, s.d) }))
+      .sort((a, b) => (b.games >= 2 ? 1 : 0) - (a.games >= 2 ? 1 : 0) || b.rix - a.rix || b.games - a.games)
+      .slice(0, 8);
+
+    const matchups = [...matchupMap.values()]
+      .map(m => ({ ...m, wr: (m.wins * 100) / m.games, rixDiff: m.rixDiffSum / m.games }))
+      .sort((a, b) => b.games - a.games || Math.abs(b.wr - 50) - Math.abs(a.wr - 50))
+      .slice(0, 10);
+
+    const topGames = [...gameRecords]
+      .sort((a, b) => b.rix - a.rix)
+      .slice(0, 8);
+
+    const scopeTabs = [
+      { id: "all", label: `全部大赛 (${availEvs.reduce((s, e) => s + e.games, 0)}局)` },
+      ...availEvs.map(e => ({ id: e.id, label: `${e.name} (${e.games}局)` })),
+    ];
+
+    main.innerHTML = `<div class="back-row"><a class="back-link" href="/events/worlds-2026?tab=stats">返回英雄生态</a><span class="breadcrumbs">英雄档案 / ${escapeHtml(cInfo.name)}</span></div>
+      <div class="an-event-stack" id="champ-profile-root">
+        <section class="panel an-panel">
+          <div class="champ-hero-banner">
+            <img class="chb-avatar" src="${escapeHtml(cInfo.image)}" alt="${escapeHtml(cInfo.name)}">
+            <div class="chb-title">
+              <h1>${escapeHtml(cInfo.name)} <small>${escapeHtml(champId)}</small></h1>
+              <div class="champ-role-pills">
+                ${rolesSorted.length ? rolesSorted.map(([r, cnt]) => `<span class="sq-tag">${rolesCN[r] || r} · ${cnt} 局</span>`).join("") : '<span class="sq-tag">本范围暂未登场</span>'}
+              </div>
+            </div>
+            <div class="an-tabs">
+              ${scopeTabs.map(t => `<a class="an-tab ${t.id === activeScope ? "active" : ""}" href="/champions/${encodeURIComponent(champId)}${t.id === "all" ? "" : `?event=${encodeURIComponent(t.id)}`}">${escapeHtml(t.label)}</a>`).join("")}
+            </div>
+          </div>
+          <div class="an-kpi-strip">
+            <div><small>${escapeHtml(scopeName)} BP 率</small><strong>${bpRate.toFixed(1)}%</strong></div>
+            <div><small>选用 / 禁用</small><strong>${picks} 选 · ${bans} 禁</strong></div>
+            <div><small>总胜率</small><strong class="${picks ? (wr >= 50 ? "pos" : "neg") : "muted"}">${picks ? `${wr.toFixed(1)}% (${wins}/${picks})` : "—"}</strong></div>
+            <div><small>蓝方 / 红方胜率</small><strong><em class="blue-txt">${bWr != null ? bWr.toFixed(0) + "%" : "—"}</em> / <em class="red-txt">${rWr != null ? rWr.toFixed(0) + "%" : "—"}</em></strong></div>
+            <div><small>平均 KDA</small><strong>${picks ? kda.toFixed(2) : "—"}</strong></div>
+            <div><small>场均分均伤害</small><strong>${dpm ? Math.round(dpm) + " /m" : "—"}</strong></div>
+          </div>
+        </section>
+
+        ${picks ? `<div class="champ-split-2">
+          <section class="panel an-panel">
+            <div class="panel-heading"><h2><span class="section-mark"></span>绝活哥榜单（按 RIX 排序）</h2><span class="muted small">优先展示出场 ≥ 2 局选手</span></div>
+            <div class="an-table-wrap">
+              <table class="an-matrix-table">
+                <thead><tr><th class="col-hero">选手</th><th>位置</th><th>场次</th><th>胜率</th><th>KDA</th><th>RIX</th></tr></thead>
+                <tbody>
+                  ${specialists.map(s => {
+                    const href = String(s.pid).startsWith("name:") ? `/players?q=${encodeURIComponent(s.name)}` : `/players/${encodeURIComponent(s.pid)}`;
+                    return `<tr>
+                      <td class="col-hero"><a class="hero-cell hero-link" href="${href}">${emblem(s.team)}<strong>${escapeHtml(s.name)}</strong></a></td>
+                      <td class="num muted">${rolesCN[s.role] || s.role}</td>
+                      <td class="num">${s.games}</td>
+                      <td class="num"><b class="${s.wr >= 50 ? "pos" : "neg"}">${s.wr.toFixed(0)}%</b></td>
+                      <td class="num">${s.kda.toFixed(2)}</td>
+                      <td class="num"><b class="${rixClass(s.rix)}">${s.rix.toFixed(2)}</b></td>
+                    </tr>`;
+                  }).join("")}
+                </tbody>
+              </table>
+            </div>
+          </section>
+
+          <section class="panel an-panel">
+            <div class="panel-heading"><h2><span class="section-mark"></span>同位置对位克制矩阵</h2><span class="muted small">点击对手英雄跳转档案</span></div>
+            <div class="an-table-wrap">
+              <table class="an-matrix-table">
+                <thead><tr><th class="col-hero">对位英雄</th><th>交手</th><th>胜率</th><th>RIX 对位差</th></tr></thead>
+                <tbody>
+                  ${matchups.map(mm => `<tr>
+                    <td class="col-hero"><a class="hero-cell hero-link" href="/champions/${encodeURIComponent(mm.id)}${activeScope === "all" ? "" : `?event=${encodeURIComponent(activeScope)}`}">${heroIcon(mm.id)}<strong>${escapeHtml(catalog.champions[mm.id]?.name || mm.id)}</strong></a></td>
+                    <td class="num">${mm.games} 局</td>
+                    <td class="num"><b class="${mm.wr >= 50 ? "pos" : "neg"}">${mm.wr.toFixed(0)}%</b></td>
+                    <td class="num"><b class="${mm.rixDiff >= 0.03 ? "pos" : mm.rixDiff <= -0.03 ? "neg" : "muted"}">${mm.rixDiff >= 0 ? "+" : ""}${mm.rixDiff.toFixed(2)}</b></td>
+                  </tr>`).join("")}
+                </tbody>
+              </table>
+            </div>
+          </section>
+        </div>
+
+        <section class="panel an-panel">
+          <div class="panel-heading"><h2><span class="section-mark"></span>代表名局（单局 RIX Top ${topGames.length}）</h2><span class="muted small">点击直达单局战报与回放</span></div>
+          <div class="an-table-wrap">
+            <table class="an-matrix-table">
+              <thead><tr><th>赛事</th><th class="col-hero">使用者</th><th>对阵</th><th>K-D-A</th><th>赛果</th><th>RIX</th><th>战报</th></tr></thead>
+              <tbody>
+                ${topGames.map(g => {
+                  const pHref = String(g.pid).startsWith("name:") ? `/players?q=${encodeURIComponent(g.player)}` : `/players/${encodeURIComponent(g.pid)}`;
+                  return `<tr>
+                    <td class="num"><span class="sq-tag">${escapeHtml(g.eventShort)}</span></td>
+                    <td class="col-hero"><a class="hero-cell hero-link" href="${pHref}">${emblem(g.team)}<strong>${escapeHtml(g.player)}</strong></a></td>
+                    <td>${escapeHtml(teams[g.team]?.short || g.team)} vs ${escapeHtml(teams[g.oppTeam]?.short || g.oppTeam)} · G${g.gameNum}</td>
+                    <td class="num">${g.k}-${g.d}-${g.a}</td>
+                    <td class="num"><b class="${g.won ? "pos" : "neg"}">${g.won ? "胜" : "负"}</b></td>
+                    <td class="num"><b class="${rixClass(g.rix)}">${g.rix.toFixed(2)}</b></td>
+                    <td class="num"><a class="mini-go" href="/matches/${encodeURIComponent(g.matchId)}?game=${g.gameNum}">${g.hasVod ? "战报/回放 →" : "战报 →"}</a></td>
+                  </tr>`;
+                }).join("")}
+              </tbody>
+            </table>
+          </div>
+        </section>` : panel("出场记录", emptyState("本赛事范围暂无登场记录", "可切换「全部大赛」查看该英雄在其他赛事的表现。"))}
+      </div>`;
+  }
+
   // Global interactive listeners
   document.addEventListener("change", e => {
     const pSel = e.target.closest("[data-player-event-sel]");
     if (pSel) {
       const root = document.getElementById("player-analytics-root");
       if (root) root.outerHTML = renderPlayerSection(pSel.dataset.playerEventSel, "all", pSel.value);
+      return;
+    }
+    const tSel = e.target.closest("[data-team-event-sel]");
+    if (tSel) {
+      const root = document.getElementById("team-analytics-root");
+      if (root) root.outerHTML = renderTeamSection(tSel.dataset.teamEventSel, tSel.value);
       return;
     }
     if (e.target.closest("[data-cmp-sel]") || e.target.closest("[data-cmp-ev]")) {
@@ -1520,6 +1893,12 @@ const RFTVAnalytics = (() => {
   });
 
   document.addEventListener("click", e => {
+    const pJump = e.target.closest("[data-player-event-jump]");
+    if (pJump) {
+      const root = document.getElementById("player-analytics-root");
+      if (root) root.outerHTML = renderPlayerSection(pJump.dataset.playerEventJump, "all", pJump.dataset.evTarget);
+      return;
+    }
     if (e.target.closest("[data-cmp-swap]")) {
       const a = document.querySelector('[data-cmp-sel="a"]')?.value || "";
       const b = document.querySelector('[data-cmp-sel="b"]')?.value || "";
@@ -1591,6 +1970,8 @@ const RFTVAnalytics = (() => {
     DIM_LABELS,
     renderObjectivesStrip,
     renderMatchDuelPanel,
+    renderLaneDiffPanel,
+    renderChampionPage,
     renderPlayerSection,
     renderTeamSection,
     renderEventHonorsPanel,

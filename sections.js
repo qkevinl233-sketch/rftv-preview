@@ -239,7 +239,7 @@ function matchStats(m,scope="all") {
           return `<tr class="${isPog?"mvp-row":""}">
             <td class="col-player">
               <div class="st-player-row">
-                <div class="st-champ-wrap">${championAvatar(r.champion)}</div>
+                <a class="st-champ-wrap" href="/champions/${encodeURIComponent(r.champion)}" title="查看 ${escapeHtml(catalog.champions[r.champion]?.name||r.champion)} 英雄档案">${championAvatar(r.champion)}</a>
                 <strong class="st-player-name">${profileLink(r)}${pogBadge}</strong>
                 ${renderItemButtons(r.items)}
               </div>
@@ -252,11 +252,12 @@ function matchStats(m,scope="all") {
   };
 
   const objStrip=!isAll&&activeGame&&typeof RFTVAnalytics!=="undefined"?RFTVAnalytics.renderObjectivesStrip(m,activeGame):"";
+  const laneDiff=typeof RFTVAnalytics!=="undefined"&&typeof RFTVAnalytics.renderLaneDiffPanel==="function"?RFTVAnalytics.renderLaneDiffPanel(m,isAll?null:activeGame):"";
   return `<section id="stats" class="panel">
     <div class="panel-heading"><h2><span class="section-mark"></span>比赛数据</h2><div class="an-head-actions"><span class="muted">${isAll?"全场累计 · 胜方 POM":`第 ${activeGame.number} 局 · 点 RIX 看拆解`}</span><button type="button" class="an-act-btn primary" data-share-card="match" data-sc-mid="${escapeHtml(m.id)}" data-sc-scope="${escapeHtml(String(isAll?"all":activeGame.number))}">生成战报图</button></div></div>
     ${tabs}
     ${objStrip}
-    <div class="hltv-stats-stack">${m.teams.map(buildTeamTable).join("")}</div>${activeGame?advancedStats(activeGame):""}
+    <div class="hltv-stats-stack">${m.teams.map(buildTeamTable).join("")}</div>${laneDiff}${activeGame?advancedStats(activeGame):""}
   </section>`;
 }
 document.addEventListener("click",e=>{
@@ -279,7 +280,7 @@ function initDirectory(data) {
     for(const id of Object.values(squad.roles).flat()) (data.details[id]??={}).team=teams[club].name;
   }
   const records={};
-  for(const match of sortMatches(catalog.matches.filter(m=>m.event_id==="worlds-2026"),true)){
+  for(const match of sortMatches(catalog.matches.filter(m=>m.event_id==="worlds-2026"||m.event_id==="msi-2026"),true)){
     for(const g of match.games)for(const [t,line] of Object.entries(g.lineups||{}))for(const p of line){
       const id=catalog.rosters.current[p.player.toLowerCase()];
       if(!id)continue;
@@ -344,7 +345,7 @@ function playersPage(id) {
   const clubs=[...new Set(directoryData.entries.map(r=>r.world?.id).filter(Boolean))].sort();
   const check=(name,label)=>`<label><input type="checkbox" name="${name}" value="1" ${val(name)?'checked':''}> ${label}</label>`;
   document.title="选手 · 峡谷赛程";
-  main.innerHTML=`<div class="page-heading"><h1>职业选手</h1><span class="muted small">找到 ${entries.length} 位选手</span></div><div class="page-grid"><section class="panel">${regionTabs('/players',query,records,true)}<form class="player-filter scout"><input type="hidden" name="region" value="${escapeHtml(val('region'))}"><input name="q" aria-label="搜索选手" placeholder="游戏 ID、姓名、战队" value="${escapeHtml(val('q'))}">
+  main.innerHTML=`<div class="page-heading page-heading-flex"><div><h1>职业选手</h1><span class="muted small">找到 ${entries.length} 位选手</span></div><div class="ph-actions"><a class="an-act-btn primary" href="/compare">1v1 雷达对比</a><a class="an-act-btn" href="/players?compare=1">同位置小局对比</a></div></div><div class="page-grid"><section class="panel">${regionTabs('/players',query,records,true)}<form class="player-filter scout"><input type="hidden" name="region" value="${escapeHtml(val('region'))}"><input name="q" aria-label="搜索选手" placeholder="游戏 ID、姓名、战队" value="${escapeHtml(val('q'))}">
     ${select("role","全部位置",Object.entries(rolesCN))}${select("status","全部状态",Object.entries(stateCN).filter(([k])=>!['acive','passed away'].includes(k)))}
     ${'<select name="country" aria-label="国家和地区">'+option('',"国家和地区",val('country'))+countriesList.map(k=>option(k,k,val('country')?countryInfo(val('country')).label:'')).join('')+'</select>'}${select('club','2026 世界赛战队',clubs.map(k=>[k,teams[k].short]))}
     ${select('age','全部年龄',[['u20','20 岁以下'],['20','20–24 岁'],['25','25 岁及以上']])}
@@ -369,7 +370,7 @@ function careerLine(team, entries) {
   }
   const links=entries.map(ev=>{
     const label=ev.replace("World Championship/","世界赛 ").replace("Mid-Season Invitational/","MSI ").replaceAll("/"," ");
-    return ev==="World Championship/2026"?`<a href="/events/worlds-2026">${escapeHtml(label)}</a>`:`<span>${escapeHtml(label)}</span>`;
+    return ev==="World Championship/2026"?`<a href="/events/worlds-2026">${escapeHtml(label)}</a>`:ev==="Mid-Season Invitational/2026"?`<a href="/events/msi-2026">${escapeHtml(label)}</a>`:`<span>${escapeHtml(label)}</span>`;
   });
   return `<details class="team-history"><summary><strong>${escapeHtml(team)}</strong><span>${[...years.keys()].join(" · ")}</span>${icon("arrow")}</summary><div>${links.join("")}</div></details>`;
 }
@@ -480,7 +481,7 @@ document.addEventListener("click",e=>{
 });
 
 function loadPlayers(){
-  return directoryRequest??=fetch("/rftv-preview/players.json?v=934fca263c7e4b64").then(r=>{if(!r.ok)throw Error();return r.json();}).then(initDirectory);
+  return directoryRequest??=fetch("/rftv-preview/players.json?v=b3ee088162825549").then(r=>{if(!r.ok)throw Error();return r.json();}).then(initDirectory);
 }
 
 

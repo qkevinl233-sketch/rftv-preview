@@ -453,6 +453,10 @@ function render() {
     const q = new URLSearchParams(location.search);
     RFTVAnalytics.renderComparePage(q.get("a") || "", q.get("b") || "", q.get("event") || "worlds-2026");
   }
+  else if (path.startsWith("/champions/") && typeof RFTVAnalytics !== "undefined") {
+    const q = new URLSearchParams(location.search);
+    RFTVAnalytics.renderChampionPage(path.slice(11), q.get("event") || "all");
+  }
   else if (path.startsWith("/matches/lgc-s4-")) legendMatchPage(path.slice(9));
   else if (path.startsWith("/matches/")) matchPage(path.slice(9));
   else notFound();
@@ -530,7 +534,7 @@ document.addEventListener("click", async event => {
   const url = new URL(anchor.href, location.origin);
   if (url.origin !== location.origin) return;
   url.pathname = sitePath(url.pathname);
-  if (!/^\/(?:(?:matches|players|teams|news|events|live|games|results|compare)(?:\/|$)|$)/.test(url.pathname)) return;
+  if (!/^\/(?:(?:matches|players|teams|news|events|live|games|results|compare|champions)(?:\/|$)|$)/.test(url.pathname)) return;
   event.preventDefault();
   if (anchor.hasAttribute("data-return") && history.state?.from) {
     saveScroll();
@@ -555,7 +559,7 @@ async function fetchCatalog() {
     const controller=new AbortController();
     const timer=setTimeout(()=>controller.abort(),20000);
     try {
-      const response=await fetch("/rftv-preview/catalog.json?v=934fca263c7e4b64",{signal:controller.signal,cache:i?"reload":"default"});
+      const response=await fetch("/rftv-preview/catalog.json?v=b3ee088162825549",{signal:controller.signal,cache:i?"reload":"default"});
       if (!response.ok) throw new Error("Catalog HTTP "+response.status);
       return await response.json();
     } catch(error) {
