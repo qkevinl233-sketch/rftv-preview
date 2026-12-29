@@ -1302,8 +1302,6 @@
    MOBILE (390px) RESPONSIVE POLISH
    ========================================================= */
 @media (max-width: 640px) {
-  .site-header nav { gap: 2px !important; overflow-x: auto; flex-wrap: nowrap; scrollbar-width: none; }
-  .site-header nav a { padding: 8px 7px !important; font-size: 13px !important; white-space: nowrap; flex-shrink: 0; }
   .an-kpi-strip { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .obj-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .rix-pillars { grid-template-columns: 1fr; }
@@ -1332,7 +1330,6 @@
 /* =========================================================
    RIX v1.3 FOUR-TIER HONORS, /COMPARE, SHARE CARD & SKELETON
    ========================================================= */
-.mobile-bottom-nav { display: none; }
 
 /* Single-game POG (★ POG) & Series POM Badges */
 .pog-badge {

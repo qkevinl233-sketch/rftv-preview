@@ -20,8 +20,6 @@ const Scout=(()=>{
  function mount(path){
   if(main.querySelector(".loading,.error-panel,.sc-bar"))return;
   const [,type,id]=path.split("/"),q=new URLSearchParams(location.search);
-  if(path==="/matches"&&q.has("following"))return following();
-  if(["/matches","/results","/teams"].includes(path))bar(mine());
   if(path==="/events"){
    if(q.has("archive"))return archive(q);
    bar(archiveLink());
@@ -46,17 +44,18 @@ const Scout=(()=>{
   }
   if(type==="teams"&&id&&teams[id]){
    const ids=uniq(fixtures().filter(m=>m.teams.includes(id)).map(m=>m.event_id));
-   bar(row(favorite("t:"+id),mine(),...ids.map(eventLinks)));
+   if(ids.length)bar(row(...ids.map(eventLinks)));
   }
   if(path==="/players"){
    if(q.has("compare"))return compare(q);
-   bar(row(link("/players?compare=1","同位置选手对比"),mine()));
+   bar(row(link("/compare","1v1 雷达对比"),link("/players?compare=1","同位置小局对比")));
   }
   if(type==="players"&&id&&Object.hasOwn(directoryData.players,id)){
    timeline(id);
    const games=appearances(id).filter(x=>x.p.kda);
    const links=new Map(games.map(({m,team})=>[m.event_id+"/"+team,row(club(team),eventLinks(m.event_id))]));
-   bar(row(favorite("p:"+id),mine(),...links.values(),games.length>0&&link("/players?compare=1&a="+enc(id),"对比同位置选手")));
+   const items=[...links.values(),games.length>0&&link("/compare?a="+enc(id),"1v1 对比")].filter(Boolean);
+   if(items.length)bar(row(...items));
   }
  }
  const pair=(a,label,b)=>`<div class="sc-pair"><b>${a}</b><span>${h(label)}</span><b>${b}</b></div>`;
@@ -129,46 +128,6 @@ const Scout=(()=>{
   if(!directoryData&&m.teams.some(t=>activeSquads[t])){
    const el=main.querySelector("#sc-preview");
    loadPlayers().then(()=>{if(el.isConnected){el.remove();preview(m)}}).catch(()=>{directoryRequest=null});
-  }
- }
- const storeKey="rftv.follows.v1";
- function follows(){
-  try{
-   const entries=JSON.parse(localStorage.getItem(storeKey)||"[]");
-   return new Set(Array.isArray(entries)?entries.filter(v=>typeof v==="string"&&/^[pt]:[\w-]+$/.test(v)):[]);
-  }catch{return new Set()}
- }
- const favorite=key=>`<button type="button" data-follow="${h(key)}" aria-pressed="${follows().has(key)}">${follows().has(key)?"★ 已关注":"☆ 关注"}</button>`;
- const mine=()=>link("/matches?following=1","我的赛程");
- document.addEventListener("click",e=>{
-  const button=e.target.closest("[data-follow]");
-  if(!button)return;
-  const set=follows(),k=button.dataset.follow;
-  if(set.has(k))set.delete(k);else set.add(k);
-  try{localStorage.setItem(storeKey,JSON.stringify([...set]))}
-  catch{return toast("浏览器未允许保存关注") }
-  if(main.querySelector("#sc-following"))return following();
-  button.outerHTML=favorite(k);
- });
- function following(){
-  const set=follows(),clubs=new Set(),players=new Set();
-  for(const key of set){
-   const id=key.slice(2);
-   if(key.startsWith("t:")&&Object.hasOwn(teams,id))clubs.add(id);
-   if(key.startsWith("p:"))players.add(id);
-  }
-  const related=new Set(Object.keys(activeSquads).filter(t=>Object.values(activeSquads[t].roles).flat().some(x=>players.has(String(x)))));
-  const selected=fixtures().filter(m=>m.teams.some(t=>clubs.has(t))||(m.status==="finished"?
-   m.games?.some(g=>Object.values(g.lineups||{}).flat().some(p=>players.has(pid(p)))):m.teams.some(t=>related.has(t))));
-  const past=sortMatches(selected.filter(qualified),true),next=sortMatches(selected.filter(m=>!["finished","cancelled"].includes(m.status)));
-  main.innerHTML=pageHeading("我的赛程","关注保存在当前浏览器。选手赛程按现役名单匹配，赛果只统计实际出场。","FOLLOWING");
-  bar(row(link("/matches","全部赛程"),link("/teams","选择战队"),link("/players","选择选手")));
-  add("我的关注",`<div id="sc-following">${[...clubs].map(t=>row(club(t),favorite("t:"+t))).join("")}${[...players].map(id=>row(directoryData?.players[id]?person(id):link("/players/"+id,"选手 "+id),favorite("p:"+id))).join("")||(!clubs.size?row("还没有关注，进入战队或选手页点击「关注」。"):"")}</div>`);
-  add("即将开赛 · "+next.length,next.length?groupedMatches(next):row("暂无已确认赛程"));
-  add("近期赛果 · "+past.length,past.length?groupedMatches(past):row("暂无收录的赛果"));
-  if(players.size&&!directoryData){
-   const el=main.querySelector("#sc-following");
-   loadPlayers().then(()=>{if(el.isConnected)following()}).catch(()=>{directoryRequest=null});
   }
  }
  const archiveLink=()=>link("/events?archive=1","历届赛事与转会");
