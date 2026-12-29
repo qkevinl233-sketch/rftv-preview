@@ -196,14 +196,20 @@ function matchStats(m,scope="all") {
       });
     }
     const teamTotalKills=(isAll?played:[activeGame]).reduce((s,g)=>s+Number(g.kills?.[teamId]||0),0);
+    const parseDurMins=dur=>{
+      const ps=String(dur||"").split(":").map(Number);
+      return ps.length===2&&Number.isFinite(ps[0])&&Number.isFinite(ps[1])?Math.max(1,ps[0]+ps[1]/60):30;
+    };
     return `<table class="hltv-stats-table ${isAll?"mode-all":"mode-game"}">
       <thead>
         <tr>
-          <th class="col-player"><div class="st-team-head"><a class="match-club" href="/teams/${encodeURIComponent(teamId)}">${emblem(teamId)}<strong>${escapeHtml(teams[teamId].short)}</strong></a>${sideBadge}${winBadge}<span class="sort-player">选手</span></div></th>
-          <th class="col-num">K-D-A</th>
-          <th class="col-num">补刀</th>
-          <th class="col-num">经济</th>
-          <th class="col-num">伤害</th>
+          <th class="col-player"><div class="st-team-head"><a class="match-club" href="/teams/${encodeURIComponent(teamId)}">${emblem(teamId)}<strong>${escapeHtml(teams[teamId].short)}</strong></a>${sideBadge}${winBadge}</div></th>
+          <th class="col-num">击杀</th>
+          <th class="col-num">死亡</th>
+          <th class="col-num">助攻</th>
+          <th class="col-num">分均补刀(补刀)</th>
+          <th class="col-num">分均经济(经济)</th>
+          <th class="col-num">分均伤害(伤害)</th>
           <th class="col-num col-extra" title="参团率 = (击杀 + 助攻) ÷ 全队总击杀">参团%</th>
           <th class="col-num col-extra" title="伤害转化率 = 对英雄伤害 ÷ 经济（吃草挤奶效率）">伤转</th>
           <th class="col-num">RIX</th>
@@ -211,13 +217,17 @@ function matchStats(m,scope="all") {
       </thead>
       <tbody>
         ${rows.map((r,rIdx)=>{
-          const stats=(isAll?played:[activeGame]).filter(g=>g.lineups[teamId].some(p=>p.player===r.player))
-            .map(g=>g.advanced?.players.find(v=>v.player===r.player));
+          const playerGames=(isAll?played:[activeGame]).filter(g=>g.lineups[teamId].some(p=>p.player===r.player));
+          const stats=playerGames.map(g=>g.advanced?.players.find(v=>v.player===r.player));
+          const totalMins=playerGames.reduce((s,g)=>s+parseDurMins(g.duration),0);
           const sumOf=key=>stats.length&&stats.every(p=>Number.isFinite(p?.[key]))?stats.reduce((sum,p)=>sum+p[key],0):null;
           const csVal=sumOf("cs"),goldVal=sumOf("gold"),dmgVal=sumOf("damage");
+          const csmVal=csVal!=null&&totalMins>0?(csVal/totalMins):null;
+          const gpmVal=goldVal!=null&&totalMins>0?(goldVal/totalMins):null;
+          const dpmVal=dmgVal!=null&&totalMins>0?(dmgVal/totalMins):null;
           const kpVal=!isAll&&r.rtStats?.kp!=null?Math.round(r.rtStats.kp):(teamTotalKills>0?Math.min(100,Math.round(((r.k+r.a)*100)/teamTotalKills)):null);
           const dmgConv=(goldVal&&dmgVal!=null)?Math.round((dmgVal*100)/goldVal):null;
-          const totals=`<td class="col-num">${csVal!=null?csVal:"—"}</td><td class="col-num" data-value="${goldVal??""}">${goldVal!=null?fmtK(goldVal):"—"}</td><td class="col-num" data-value="${dmgVal??""}">${dmgVal!=null?fmtK(dmgVal):"—"}</td><td class="col-num col-extra" data-value="${kpVal??""}">${kpVal!=null?kpVal+"%":"—"}</td><td class="col-num col-extra" data-value="${dmgConv??""}">${dmgConv!=null?dmgConv+"%":"—"}</td>`;
+          const totals=`<td class="col-num" data-value="${csmVal!=null?csmVal.toFixed(2):""}">${csmVal!=null?`${csmVal.toFixed(1)} <small class="st-sub">(${csVal})</small>`:"—"}</td><td class="col-num" data-value="${gpmVal!=null?Math.round(gpmVal):""}">${gpmVal!=null?`${Math.round(gpmVal)} <small class="st-sub">(${fmtK(goldVal)})</small>`:"—"}</td><td class="col-num" data-value="${dpmVal!=null?Math.round(dpmVal):""}">${dpmVal!=null?`${Math.round(dpmVal)} <small class="st-sub">(${fmtK(dmgVal)})</small>`:"—"}</td><td class="col-num col-extra" data-value="${kpVal??""}">${kpVal!=null?kpVal+"%":"—"}</td><td class="col-num col-extra" data-value="${dmgConv??""}">${dmgConv!=null?dmgConv+"%":"—"}</td>`;
           const rixVal=r.rixN?(r.rixSum/r.rixN):null;
           const hStdVal=r.rixN?(r.hStdSum/r.rixN):null;
           const rixCls=rixVal!=null&&typeof RFTVAnalytics!=="undefined"?RFTVAnalytics.rixClass(rixVal):"muted";
@@ -234,7 +244,7 @@ function matchStats(m,scope="all") {
           if (isAll) {
             return `<tr class="${isPom?"mvp-row":""}">
               <td class="col-player"><strong class="st-player-name">${profileLink(r)}${pomBadge}</strong></td>
-              <td class="col-num kda-cell">${r.k}-${r.d}-${r.a}</td>
+              <td class="col-num">${r.k}</td><td class="col-num">${r.d}</td><td class="col-num">${r.a}</td>
               ${totals}<td class="col-num" data-value="${rixVal??""}">${rixCell}</td></tr>`;
           }
           const st=r.rtStats||{};
@@ -246,7 +256,7 @@ function matchStats(m,scope="all") {
             ["参团视野", kpVal!=null?`参团 ${kpVal}%${st.vpm!=null?` · 视野 ${st.vpm}/m`:""}`:"—", r.dimDelta?.utility, r.dim100?.utility],
             ["胜负手", r.won?"胜局影响":"逆风承压", r.dimDelta?.impact, r.dim100?.impact],
           ];
-          const breakdownRow=(r.dimDelta||r.dim100)?`<tr id="${subId}" class="rix-sub-row" hidden><td colspan="8"><div class="rix-sub-head"><span>1.00 同位置职业基准 → 本局 RIX <b class="${rixCls}">${rixVal.toFixed(2)}</b> 贡献拆解</span><span class="muted">正值加分 · 负值扣分</span></div><div class="rix-sub-grid">
+          const breakdownRow=(r.dimDelta||r.dim100)?`<tr id="${subId}" class="rix-sub-row" hidden><td colspan="10"><div class="rix-sub-head"><span>1.00 同位置职业基准 → 本局 RIX <b class="${rixCls}">${rixVal.toFixed(2)}</b> 贡献拆解</span><span class="muted">正值加分 · 负值扣分</span></div><div class="rix-sub-grid">
             ${breakdownItems.map(([lbl,meta,delta,d100])=>{
               if(delta!=null){
                 const cls=delta>0.005?"pos":delta<-0.005?"neg":"muted";
@@ -266,7 +276,7 @@ function matchStats(m,scope="all") {
                 ${renderItemButtons(r.items)}
               </div>
             </td>
-            <td class="col-num kda-cell">${r.k}-${r.d}-${r.a}</td>
+            <td class="col-num">${r.k}</td><td class="col-num">${r.d}</td><td class="col-num">${r.a}</td>
             ${totals}<td class="col-num" data-value="${rixVal??""}">${rixCell}</td></tr>${breakdownRow}`;
         }).join("")}
       </tbody>
@@ -388,10 +398,10 @@ function playersPage(id) {
   const href=n=>{const params=new URLSearchParams(query);params.set("page",n);return routeUrl("/players",params);};
   document.title="选手 · 峡谷赛程";
   main.innerHTML=`<div class="page-heading page-heading-flex"><div><h1>职业选手</h1><span class="muted small">${entries.length} 人</span></div><div class="ph-actions"><a class="an-act-btn primary" href="/compare">1v1 雷达对比</a><a class="an-act-btn" href="/players?compare=1">同位置小局对比</a></div></div><div class="page-grid"><section class="panel">${regionTabs('/players',query,records,true)}<form class="player-filter scout"><input type="hidden" name="region" value="${escapeHtml(val('region'))}"><input name="q" aria-label="搜索选手" placeholder="游戏 ID、姓名、现役战队（输入即搜）" value="${escapeHtml(val('q'))}">
-    ${select("role","全部位置",Object.entries(rolesCN))}${select("status","全部状态",Object.entries(stateCN).filter(([k])=>!['acive','passed away'].includes(k)))}
+    ${select("role","全部位置",Object.entries(rolesCN))}<a class="scout-reset" href="/players">重置</a>
+    ${select("status","全部状态",Object.entries(stateCN).filter(([k])=>!['acive','passed away'].includes(k)))}
     ${'<select name="country" aria-label="国家和地区">'+option('',"国家和地区",val('country'))+countriesList.map(k=>option(k,k,val('country')?countryInfo(val('country')).label:'')).join('')+'</select>'}${clubSelectHtml}
-    ${select('age','全部年龄',[['u20','20 岁以下'],['20','20–24 岁'],['25','25 岁及以上']])}
-    <div><a href="/players">重置</a></div></form>
+    ${select('age','全部年龄',[['u20','20 岁以下'],['20','20–24 岁'],['25','25 岁及以上']])}</form>
     ${order}<div class="scout-grid">${entries.slice((page-1)*30,page*30).map(r=>{const {p,id}=r;return `<a class="scout-card" href="/players/${id}">${portrait(id)}<strong>${escapeHtml(p.id)}</strong><small>${escapeHtml(p.name||p.romanized_name||'—')}</small><small>${nationality(p.country)}</small></a>`}).join("")}</div>${entries.length?'':emptyState("未找到选手","可更换选手 ID 或清除筛选。","/players","全部选手")}
     <div class="pagination">${page>1?`<a href="${href(page-1)}">上一页</a>`:""}<span>${page} / ${pages}</span>${page<pages?`<a href="${href(page+1)}">下一页</a>`:""}</div></section><aside class="sidebar">${rankings()}</aside></div>`;
 }
@@ -601,7 +611,7 @@ document.addEventListener("click",e=>{
 });
 
 function loadPlayers(){
-  return directoryRequest??=fetch("/rftv-preview/players.json?v=53f80a29feee11c3").then(r=>{if(!r.ok)throw Error();return r.json();}).then(initDirectory);
+  return directoryRequest??=fetch("/rftv-preview/players.json?v=dc5a3082529abeba").then(r=>{if(!r.ok)throw Error();return r.json();}).then(initDirectory);
 }
 
 

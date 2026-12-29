@@ -561,7 +561,7 @@ async function fetchCatalog() {
     const controller=new AbortController();
     const timer=setTimeout(()=>controller.abort(),20000);
     try {
-      const response=await fetch("/rftv-preview/catalog.json?v=53f80a29feee11c3",{signal:controller.signal,cache:i?"reload":"default"});
+      const response=await fetch("/rftv-preview/catalog.json?v=dc5a3082529abeba",{signal:controller.signal,cache:i?"reload":"default"});
       if (!response.ok) throw new Error("Catalog HTTP "+response.status);
       return await response.json();
     } catch(error) {

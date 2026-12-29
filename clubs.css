@@ -1,7 +1,7 @@
-.player-filter.scout{display:grid;grid-template-columns:2fr 1fr 1fr;gap:9px;padding:16px}
-.scout>div{grid-column:1/-1;display:flex;flex-wrap:wrap;align-items:center;gap:14px}
-.scout>div a{margin-left:auto}.scout label{display:flex;align-items:center;gap:4px;font-size:13px}
-.player-filter.scout input[type=checkbox]{width:15px;height:15px;accent-color:var(--link)}
+.player-filter.scout{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:9px;padding:14px 16px;align-items:center}
+.player-filter.scout input[name="q"]{grid-column:span 2}
+.player-filter.scout .scout-reset{display:inline-flex;align-items:center;justify-content:center;height:100%;padding:0 12px;border:1px solid var(--line);background:var(--heading);color:var(--soft);font-size:13px;text-decoration:none;white-space:nowrap}
+.player-filter.scout .scout-reset:hover{color:var(--text);border-color:var(--accent)}
 .scout-grid{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:10px;padding:16px}
 .scout-card,.five a{display:flex;flex-direction:column;align-items:center;min-width:0;position:relative;color:var(--text);background:var(--panel);padding-bottom:9px}
 .scout-card{border:1px solid var(--line);aspect-ratio:1/1.12}

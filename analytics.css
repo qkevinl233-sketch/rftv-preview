@@ -2585,6 +2585,11 @@ a.eco-t-card:hover {
   .live-cards-grid, .vod-grid-3 { grid-template-columns: 1fr; }
 }
 
+.st-sub {
+  font-size: 10.5px;
+  color: var(--muted, #646d7a);
+  font-weight: 500;
+}
 /* HLTV-Style Player Profile Hero Grid & Matches Tab */
 .player-hero-grid {
   display: grid;

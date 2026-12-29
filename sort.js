@@ -20,9 +20,9 @@
  }
  function prepare(root){
   for(const h of root.querySelectorAll(selector)){
-   if(h.hasAttribute("data-order-label")||h.matches("[colspan]"))continue;
-   const label=h.matches(".col-player")?"选手":h.firstChild?.textContent.trim()||h.textContent.trim();
-   if(!label||["战报","最近对局","操作","回放"].includes(label))continue;
+   if(h.hasAttribute("data-order-label")||h.matches("[colspan],.col-player"))continue;
+   const label=h.firstChild?.textContent.trim()||h.textContent.trim();
+   if(!label||["战报","最近对局","操作","回放","选手","战队"].includes(label))continue;
    h.dataset.orderLabel=label;
    h.tabIndex=0;
    if(h.tagName!=="TH")h.setAttribute("role","button");
