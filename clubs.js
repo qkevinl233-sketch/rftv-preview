@@ -5,7 +5,9 @@ function clubAge(d){
  const now=clubAge.day??=dateParts(Date.now()).date;
  return Number(now.slice(0,4))-Number(d.slice(0,4))-Number(now.slice(5)<d.slice(5));
 }
-function portrait(id){
+function portrait(id,club){
+ const key=club+'-'+id;
+ if(club&&Object.hasOwn(teamPhotos,key))return `<img class="team-photo" src="/rftv-preview/assets/players/official/${escapeHtml(key)}.png" alt="" data-fallback="/rftv-preview/assets/player-placeholder.svg">`;
  const url=directoryData?.details[id]?.portrait||directoryData?.details[id]?.photo;
  return `<img loading="lazy" src="${escapeHtml(url||'/rftv-preview/assets/player-placeholder.svg')}" alt="" data-fallback="/rftv-preview/assets/player-placeholder.svg">`;
 }
@@ -17,60 +19,40 @@ function mvpLine(id){
  const years=worldMVP(id);
  return `<div class="mvp-count"><span>世界赛决赛 MVP</span><b>${years.length} 次</b><small>${years.join(' · ')||'2016–2026 已收录'}</small></div>`;
 }
-function biliButton(url,label){
- const u=new URL(url,location.origin);
- const bv=u.pathname.match(/^\/video\/(BV\w{10})(?:\/|$)/)?.[1];
- if(!bv||!['www.bilibili.com','bilibili.com'].includes(u.hostname))return '';
- const page=Math.max(1,parseInt(u.searchParams.get('p'))||1);
- return `<button class="primary-button" data-bili="${bv}" data-part="${page}">${label}</button>`;
+function mediaLink(url,label){
+ const href=safeUrl(url);
+ return href==="#"?escapeHtml(label):`<a class="media-link" href="${href}" target="_blank" rel="noopener noreferrer">${escapeHtml(label)}</a>`;
 }
 function vodHtml(match,game){
- const vod=game?.vod||match.vod;
+ const vod=game?.vod||match.vod||(!game&&match.games?.find(g=>g.vod)?.vod);
  if(!vod)return panel('官方回放',emptyState('暂无回放入口','该场回放尚未收录。'));
- const item=(v,title)=>`<div class="vod-card"><div class="vod-main"><strong>${title}</strong><small>${escapeHtml(v.label)}</small></div>${biliButton(v.url,'▷ 站内播放')}</div>`;
- const alternate=match.id==='worlds-115660540726095133'?'<div class="vod-card"><div class="vod-main"><strong>决赛整场 · 国际转播</strong><small>LoL Esports · YouTube · 英文解说</small></div><button class="primary-button" data-worlds-feed>▷ 站内播放</button></div>':'';
- return panel('官方回放',`<div class="media-deck">${item(vod,game?.vod?'第 '+game.number+' 局官方回放':'整场回放')}${match.vod&&game?.vod&&match.vod.url!==vod.url?item(match.vod,'整场回放'):''}${alternate}<div class="media-screen"></div></div>`);
+ const item=(v,title)=>`<div class="vod-card"><div class="vod-main"><strong>${mediaLink(v.url,title)}</strong><small>${escapeHtml(v.label)}</small></div></div>`;
+ const alternate=match.id==='worlds-115660540726095133'?item({url:'https://www.youtube.com/watch?v=fFlOTEiQ9x0',label:'LoL Esports · YouTube · 英文解说'},'决赛整场 · 国际转播'):'';
+ return panel('官方回放',`<div class="media-deck">${!game&&!match.vod?match.games.filter(g=>g.vod).map(g=>item(g.vod,'第 '+g.number+' 局官方回放')).join(''):item(vod,game?.vod?'第 '+game.number+' 局官方回放':'整场回放')}${match.vod&&game?.vod&&match.vod.url!==vod.url?item(match.vod,'整场回放'):''}${alternate}</div>`);
 }
 function swissTable(rounds){
  const rows=Swiss.teams.map(id=>{
-  let w=0,l=0,k=0,d=0;
+  let w=0,l=0;
   const cells=rounds.map(round=>{
    const m=round.find(x=>x.teams.includes(id));
    if(!m||!m.winner)return '<td>—</td>';
    const i=m.teams.indexOf(id),opp=m.teams[1-i],win=m.winner===id;
    if(win)w++;else l++;
-   for(const g of m.games){k+=g.kills[id];d+=g.kills[opp]}
+
    return `<td><a class="${win?'w':'l'}" href="/matches/${m.id}" title="${escapeHtml(teams[opp].name)}">${emblem(opp)}${escapeHtml(teams[opp].short)} <b>${m.score[i]}:${m.score[1-i]}</b></a></td>`;
   });
-  return {id,w,l,k,d,cells};
- }).sort((a,b)=>b.w-a.w||a.l-b.l||b.k-b.d-a.k+a.d);
- return `<div class="stat-scroll"><table class="club-table swiss-table"><thead><tr><th>战队</th><th>场次</th><th>击杀</th><th>死亡</th><th>净差</th><th>战绩</th>${rounds.map((_,i)=>`<th>第 ${i+1} 轮</th>`).join('')}<th>结果</th></tr></thead><tbody>${rows.map(({id,w,l,k,d,cells})=>`<tr><td>${teamLink(id)}</td><td>${w+l}</td><td>${k}</td><td>${d}</td><td>${k>d?'+':''}${k-d}</td><td><b>${w}–${l}</b></td>${cells.join('')}<td class="${w===3?'w':'l'}">${w===3?'晋级':'淘汰'}</td></tr>`).join('')}</tbody></table></div>`;
+  return {id,w,l,cells};
+ }).sort((a,b)=>b.w-a.w||a.l-b.l||teams[a.id].short.localeCompare(teams[b.id].short));
+ return `<div class="stat-scroll"><table class="club-table swiss-table"><thead><tr><th>战队</th><th>战绩</th>${rounds.map((_,i)=>`<th>第 ${i+1} 轮</th>`).join('')}<th>结果</th></tr></thead><tbody>${rows.map(({id,w,l,cells})=>`<tr><td>${teamLink(id)}</td><td><b>${w}–${l}</b></td>${cells.join('')}<td class="${w===3?'w':'l'}">${w===3?'晋级':'淘汰'}</td></tr>`).join('')}</tbody></table></div>`;
 }
 function photos(){
  return panel('官方图集',`<div class="event-gallery">${galleries.map(([name,id,cover,fallback])=>`<div><button class="lightbox-trigger" style="background: center/cover url(/rftv-preview/assets/news/${fallback}.jpg)" aria-label="放大${name}"><img loading="lazy" referrerpolicy="no-referrer" alt="${name}" src="https://live.staticflickr.com/65535/${cover}_b.jpg" data-fallback="/rftv-preview/assets/news/${fallback}.jpg"></button><div class="album-label">${name}</div></div>`).join('')}</div>`);
 }
 function highlights(){
  const clips=[['决赛','Bin 快刀剪乱，穿阵无双','BV1Xtsp6UEwt','champions'],['半决赛 · 第二日','ON 炫音共振，和声齐鸣','BV1ZGWx6YER7','cup'],['瑞士轮 · 第八日','Knight 魔偶冲击，聚斩四敌','BV1mYx46REGh','fans'],['瑞士轮 · 第一日','Supa 穿梭 Q 闪，双杀入袋','BV1RpHP6bEaA','cup']];
- return panel('官方高光',`<div class="media-deck clips"><div class="media-screen"><img src="/rftv-preview/assets/news/champions.jpg" alt="">${biliButton('https://www.bilibili.com/video/'+clips[0][2]+'/','▷ 播放决赛高光')}</div><div>${clips.map(([stage,title,id,pic])=>`<div class="clip-row">${biliButton('https://www.bilibili.com/video/'+id+'/',`<img src="/rftv-preview/assets/news/${pic}.jpg" alt=""><span><small>▷ ${stage} · TOP 5</small>${title}</span>`)}</div>`).join('')}</div></div>`);
+ return panel('官方高光',clips.map(([stage,title,id,pic])=>`<div class="clip-row"><img loading="lazy" src="/rftv-preview/assets/news/${pic}.jpg" alt=""><div><small>${escapeHtml(stage)} · TOP 5</small>${mediaLink('https://www.bilibili.com/video/'+id+'/',title)}</div></div>`).join(''));
 }
 function mediaAction(e){
- const play=e.target.closest('[data-bili],[data-worlds-feed]');
- if(play){
-  const deck=play.closest('.media-deck'),screen=deck.querySelector('.media-screen');
-  if(!deck.initial&&!screen.querySelector("iframe"))deck.initial=screen.innerHTML;
-  const id=play.dataset.bili,page=play.dataset.part;
-  const international=play.hasAttribute("data-worlds-feed");
-  if(!international&&(!/^BV\w{10}$/.test(id)||!/^\d+$/.test(page)))return;
-  const src=international?'https://www.youtube-nocookie.com/embed/fFlOTEiQ9x0?autoplay=1&rel=0':`https://player.bilibili.com/player.html?bvid=${id}&page=${page}&p=${page}&autoplay=1&danmaku=0`;
-  deck.querySelectorAll('[data-bili]').forEach(b=>b.classList.toggle('watching',b===play||b.dataset.bili===id&&b.dataset.part===page));
-  screen.innerHTML=`<iframe title="${escapeHtml(play.textContent)}" src="${src}" sandbox="allow-scripts allow-same-origin allow-presentation" allow="autoplay; fullscreen; picture-in-picture" allowfullscreen referrerpolicy="strict-origin-when-cross-origin"></iframe><div><span>站内播放</span><button data-stop>关闭播放 ×</button></div>`;
-  screen.scrollIntoView({block:'nearest'});
- }
- if(e.target.matches('[data-stop]')){
-  const deck=e.target.closest('.media-deck');
-  deck.querySelector('.media-screen').innerHTML=deck.initial||'';
-  deck.querySelectorAll('.watching').forEach(b=>b.classList.remove('watching'));
- }
  const thumb=e.target.closest('.lightbox-trigger');
  if(thumb){
   const photos=[...thumb.closest('.event-gallery').querySelectorAll('img')];
@@ -129,7 +111,7 @@ function teamPage(id){
  if(!directoryData){
   main.innerHTML='<div class="loading">正在载入战队阵容…</div>';
   const path=currentUrl();
-  loadPlayers().then(()=>{if(currentUrl()===path)teamPage(id)}).catch(()=>{if(currentUrl()===path)main.innerHTML=emptyState('战队资料加载失败','请刷新重试')});
+  loadPlayers().then(()=>{if(currentUrl()===path){teamPage(id);Scout.mount("/teams/"+id)}}).catch(()=>{if(currentUrl()===path)main.innerHTML=emptyState('战队资料加载失败','请刷新重试')});
   return;
  }
  const from=history.state?.from;
@@ -148,9 +130,9 @@ function teamPage(id){
  const contracts=({blg:{diable:['3 年','—'],bin:['2 年','2028 赛季','https://www.link-video.com/news/web/game/2026-12-24/6b2cd24149edanative.htm'],...Object.fromEntries(['xun','knight','on'].map(p=>[p,['—','2027-11-16','https://m2.zhibo8.com/news/web/game/2026-07-28/6a688b0501a42native.htm']]))},t1:{faker:['4 年','2029 赛季','https://www.koreaherald.com/article/10541247'],...Object.fromEntries(['keria','oner','peyz'].map(p=>[p,['—',p==='keria'?'2029 赛季':'2028 赛季','https://m2.zhibo8.com/news/web/other/2026-11-09/6af123fec9308native.htm']]))}})[id]||{};
  const medals=Object.entries(catalog.event_details).map(([key,d])=>[key,d.placements?.find(p=>p.team===id)]).filter(x=>x[1]);
  const news=catalog.news.filter(n=>n.teams?.includes(id)||[t.short,t.name].some(s=>new RegExp('\\b'+s.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')+'\\b','i').test(n.title+' '+n.body)));
- const views={rank:'排名走势',roster:'阵容与合同',matches:'比赛',events:'赛事',awards:'成就',news:'新闻',stats:'数据'};
- const tab=new URLSearchParams(location.search).get('tab')||'rank';
- const active=Object.hasOwn(views,tab)?tab:'rank';
+ const views={stats:'数据',rank:'排名走势',roster:'阵容与合同',matches:'比赛',events:'赛事',awards:'成就',news:'新闻'};
+ const tab=new URLSearchParams(location.search).get('tab')||'stats';
+ const active=Object.hasOwn(views,tab)?tab:'stats';
  const next=matches.filter(m=>m.status!=='finished').reverse();
  const contents={
   rank:()=>rankingChart(stats?.history),
@@ -159,11 +141,11 @@ function teamPage(id){
   events:()=>stats?.events.length?stats.events.map(([date,key,w,l])=>`<div class="club-event"><time>${date}</time>${key==='worlds_2026'?'<a href="/events/worlds-2026">2026 全球总决赛</a>':escapeHtml(key.replaceAll('_',' ').toUpperCase())}<b>${w} 胜 ${l} 负</b></div>`).join(''):emptyState('暂无赛事记录'),
   awards:()=>medals.map(([key,p])=>`<div class="club-event"><b>${p.rank==='1'?'冠军':p.rank==='2'?'亚军':'第 '+p.rank+' 名'}</b><a href="/events/${key}">${escapeHtml(events[key].name)}</a><strong>${money(p.usd)}</strong></div>`).join('')||emptyState('暂无已核实名次'),
   news:()=>newsRows(news)||emptyState('暂无相关新闻'),
-  stats:()=>RFTVAnalytics.renderTeamSection(id)+teamNumbers(id,rounds.map(x=>x.g))
+  stats:()=>teamNumbers(id,rounds.map(x=>x.g))
  };
  document.title=t.name+' · 峡谷赛程';
  main.innerHTML=`<div class="back-row"><a class="back-link" href="${escapeHtml(from?.url||'/teams')}" ${from?'data-return':''}>${from?.url?.startsWith('/matches/')?'返回比赛':from?'返回上一页':'全部队伍'}</a><span>${squad?'现役名单 · '+squad.date:rounds.length?escapeHtml(events[rounds.at(-1).m.event_id].short)+' · 历史出场阵容':''}</span></div>
- <section class="panel club-profile">${five.length?`<div class="five">${five.map(p=>`<div class="role-slot"><a href="/players/${pid(p)}">${captain===p.player?'<span title="队长" aria-label="队长">★</span>':''}${portrait(pid(p))}<strong>${escapeHtml(p.player)}</strong><small>${rolesCN[p.role]}</small></a>${roster.filter(x=>x.role===p.role&&x!==p).map(x=>`<a class="also" href="/players/${pid(x)}">${escapeHtml(x.player)}</a>`).join('')}</div>`).join('')}</div>`:''}
+ <section class="panel club-profile">${five.length?`<div class="five">${five.map(p=>`<div class="role-slot"><a href="/players/${pid(p)}">${captain===p.player?'<span title="队长" aria-label="队长">★</span>':''}${portrait(pid(p),id)}<strong>${escapeHtml(p.player)}</strong><small>${rolesCN[p.role]}</small></a>${roster.filter(x=>x.role===p.role&&x!==p).map(x=>`<a class="also" href="/players/${pid(x)}">${escapeHtml(x.player)}</a>`).join('')}</div>`).join('')}</div>`:''}
  <div class="club-info">${emblem(id)}<div><small>${country||'—'}　/　${escapeHtml(rank?.league||'—')}</small><h1>${escapeHtml(t.name)}</h1><span>全球排名 <b>${rank?'#'+rank.rank:'—'}</b>　平均年龄 <b>${ages.length?(ages.reduce((a,b)=>a+b,0)/ages.length).toFixed(1)+' 岁':'—'}</b>${ages.length&&(ages.length!==roster.length||roster.length!==5)?'（'+ages.length+' 人）':''}</span></div><div><small>历史系列赛胜率</small><strong>${past.length?(100*wins/past.length).toFixed(1)+'%':'—'}</strong>${wins} 胜 ${past.length-wins} 负</div></div></section>
  <nav class="club-tabs">${Object.entries(views).map(([k,name])=>`<a href="/teams/${id}?tab=${k}" ${active===k?'aria-current="page"':''}>${name}</a>`).join('')}</nav>
  ${panel(views[active],contents[active]())}`;

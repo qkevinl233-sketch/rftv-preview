@@ -156,3 +156,7 @@ body .masthead .mast-logo b{font-family:"Segoe UI",Arial,sans-serif!important;fo
 [data-theme=dark] .team-emblem img{filter:drop-shadow(0 0 1px #ffffff80)}
 [data-theme=dark] :is(input,select,textarea){color-scheme:dark}
 [data-theme=dark] input::placeholder{color:var(--muted)}
+
+.news-more>summary{cursor:pointer;list-style:none;text-align:center;padding:12px;color:var(--link);font-size:14px;border-top:1px solid var(--line)}
+.news-more>summary:hover{background:var(--hover);text-decoration:underline}
+.news-more>summary::-webkit-details-marker,.news-more:not([open])>summary span:last-child,.news-more[open]>summary span:first-child{display:none}

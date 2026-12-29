@@ -41,7 +41,7 @@ function awardBoard(detail,matches) {
     ${[...groups].map(([rank,list])=>`<div class="place-line"><b>${rank==="1"?"冠军":rank==="2"?"亚军":rank.replace("-","–")}</b><div>${list.map(r=>teamLink(r.team)).join("")}</div><strong>${money(list[0].usd)}</strong></div>`).join("")}</div>`)}
     <section class="panel mvp-panel"><div class="panel-heading"><h2><span class="section-mark"></span>决赛 MVP</h2>${icon("rank")}</div>
     <a href="/players/${mvp.id}" class="mvp-card">${mvp.photo?`<img alt="${escapeHtml(mvp.name)}" src="${escapeHtml(mvp.photo)}">`:""}<div><small>FINALS MVP</small><strong>${escapeHtml(mvp.name)}</strong>${team?`<span>${emblem(team)} ${escapeHtml(teams[team].name)}</span>`:""}</div></a>
-    <a class="mvp-action" href="/matches/${final.id}">决赛数据与回放 ${icon("arrow")}</a></section></div>`;
+    <a class="mvp-action" href="/matches/${final.id}">决赛数据 ${icon("arrow")}</a>${final.vod?mediaLink(final.vod.url,"决赛回放"):final.games.filter(g=>g.vod).map(g=>mediaLink(g.vod.url,"第 "+g.number+" 局回放")).join("　")}</section></div>`;
 }
 function winnerOf(m){
   if(!m.score||m.score[0]===m.score[1])return null;
@@ -104,12 +104,46 @@ function swissGrid(rounds,sim){
   return `<div class="swiss-grid path-board">${Swiss.sizes.map((_,i)=>swissColumn(rounds,i,sim)).join("")}</div>
     <div class="progress-list" aria-live="polite">${field("晋级",qualified)}${field("淘汰",eliminated)}</div>`;
 }
+function swissPath(rounds){
+  const groups={},ends={};
+  rounds.forEach((round,i)=>{
+    const {score}=Swiss.standings(rounds.slice(0,i));
+    for(const m of round){
+      const [a,b]=m.teams,rec=Swiss.record(score[a]);
+      const label=teams[a].short+" "+(m.score?.join(" : ")||"vs")+" "+teams[b].short;
+      const logo=t=>`<span data-team="${t}" class="${m.winner===t?'won':m.winner?'lost':''}">${emblem(t)}</span>`;
+      (groups[rec]??=[]).push(`<a class="duel" href="/matches/${m.id}" title="${escapeHtml(label)}" aria-label="${escapeHtml(label)}">${logo(a)}<small>vs</small>${logo(b)}</a>`);
+      if(!m.winner)continue;
+      for(const t of m.teams){
+        const [w,l]=score[t],won=m.winner===t;
+        if((won?w:l)!==2)continue;
+        const end=won?'3-'+l:w+'-3';
+        (ends[end]??=[]).push(`<a data-team="${t}" href="/teams/${t}" title="${escapeHtml(teams[t].short)}" aria-label="${escapeHtml(teams[t].short)}">${emblem(t)}</a>`);
+      }
+    }
+  });
+  // Each column is a round. Coordinates are group centres in a 1000 × 600 view.
+  const layout={'0-0':[100,300],'1-0':[300,175],'0-1':[300,425],'2-0':[500,83],'1-1':[500,300],'0-2':[500,517],'2-1':[700,190],'1-2':[700,410],'2-2':[900,300],
+    '3-0':[700,51],'3-1':[850,90],'3-2':[950,90],'0-3':[700,549],'1-3':[850,510],'2-3':[950,510]};
+  let lines='',blocks='';
+  for(const [rec,[x,y]] of Object.entries(layout)){
+    const [w,l]=rec.split('-').map(Number),end=w===3||l===3;
+    if(!end)for(const win of [0,1]){
+      const [dx,dy]=layout[(w+win)+'-'+(l+1-win)];
+      lines+=`<path d="M${x} ${y} L${dx} ${dy}" stroke="${win?'#35ad74':'#dc5960'}"/>`;
+    }
+    const label=rec.replace('-',':');
+    blocks+=`<div class="sw-block ${end?'sw-end '+(w===3?'pass':'out')+(x===700?' sw-pair':''):''}" style="left:${x/10}%;top:${y/6}%;width:${end&&x!==700?10:17}%"><b>${end?(w===3?"晋级 ":"淘汰 "):""}${label}</b><div>${((end?ends:groups)[rec]||[]).join('')}</div></div>`;
+  }
+  return `<div class="sw-scroll" tabindex="0" aria-label="瑞士轮五轮对阵，可左右滚动"><div class="swiss-grid path-board sw-map"><svg viewBox="0 0 1000 600" preserveAspectRatio="none" aria-hidden="true">${lines}</svg>${blocks}</div></div>`;
+}
 function swissPanel(matches,sim){
   const rounds=sim?simulationState():actualRounds(matches);
   return `<section id="swiss" class="panel"><div class="panel-heading"><h2><span class="section-mark"></span>瑞士轮${sim?"模拟器":""}</h2>
+    ${sim?"":'<button type="button" class="sw-mode" aria-controls="rounds" aria-pressed="false">详细战绩</button>'}
     <a class="sim-toggle" href="/events/worlds-2026${sim?"":"?sim=1"}#swiss">${sim?"返回真实赛果":"进入模拟器 →"}</a></div>
-    <div class="swiss-intro">${sim?`<span>点队名选胜者，整轮选完自动抽签。依次点两个 ⇄ 可交换签位。修改已完成的轮次会清除后续模拟。</span><button data-sim-reset>重置模拟</button>`:"三胜晋级，三负淘汰。每轮显示对手和本队比分，点击进入比赛。"}</div>
-    <div id="rounds">${sim?swissGrid(rounds,true):swissTable(rounds)+'<details class="path-toggle"><summary>查看五轮对阵图</summary>'+swissGrid(rounds,false)+'</details>'}</div></section>`;
+    <div class="swiss-intro">${sim?`<span>点队名选胜者，整轮选完自动抽签。依次点两个 ⇄ 可交换签位。修改已完成的轮次会清除后续模拟。</span><button data-sim-reset>重置模拟</button>`:"三胜晋级，三负淘汰。点击对阵查看比赛，点击右侧战绩区队标查看战队。"}</div>
+    <div id="rounds">${sim?swissGrid(rounds,true):swissPath(rounds)+'<div class="sw-details" hidden>'+swissTable(rounds)+'</div>'}</div></section>`;
 }
 function paintSimulation(focus){
   storageSet(simKey,JSON.stringify(simulation));
@@ -118,6 +152,15 @@ function paintSimulation(focus){
   grid.querySelector(focus)?.focus({preventScroll:true});
 }
 document.addEventListener("click",e=>{
+  const toggle=e.target.closest(".sw-mode");
+  if(toggle){
+    const show=toggle.getAttribute("aria-pressed")!=="true";
+    toggle.setAttribute("aria-pressed",String(show));
+    toggle.textContent=show?"对阵图":"详细战绩";
+    main.querySelector(".sw-scroll").hidden=show;
+    main.querySelector(".sw-details").hidden=!show;
+    return;
+  }
   const btn=e.target.closest("[data-win],[data-swap],[data-redraw],[data-sim-reset]");
   if(!btn)return;
   const d=btn.dataset, rounds=simulationState();
@@ -211,7 +254,7 @@ function eventResults(event,query,all){
     ${list.length?groupedMatches(list,stage==="knockout"?"round":"date"):emptyState("暂无赛果")}</section>`;
 }
 function eventPage(id){
-  if(id==="lgc-s4")return new URLSearchParams(location.search).has("analysis")?RFTVLgcS4.renderPage():legendsPage();
+  if(id==="lgc-s4")return legendsPage();
   const event=events[id];
   if(!event?.id)return notFound();
   const query=new URLSearchParams(location.search);
@@ -224,10 +267,12 @@ function eventPage(id){
   document.title=event.name+" · "+(tabs[tab]||"总览")+" · 峡谷赛程";
   let content;
   if(tab==="results")content=eventResults(event,query,all);
-  else if(tab==="stats")content=worlds?RFTVAnalytics.renderWorldsEventStats():eventStats(all);
+  else if(tab==="stats")content=(typeof RFTVAnalytics!=="undefined"&&RFTVAnalytics.ensure(id).totalGames>0)?RFTVAnalytics.renderWorldsEventStats("all","bpRate","desc","rix",id):eventStats(all);
   else if(tab==="gallery")content=worlds?photos():panel("图集",emptyState("暂无公开图集"));
   else if(worlds){
-    content=awardBoard(detail,all)+RFTVAnalytics.renderWorldsOverviewTeaser()+playoffs(all)+swissPanel(all,sim)+highlights()+photos()+participants(detail.placements.map(r=>r.team));
+    const honorsPanel=typeof RFTVAnalytics!=="undefined"?RFTVAnalytics.renderEventHonorsPanel(id):"";
+    const ecoTeaser=typeof RFTVAnalytics!=="undefined"?RFTVAnalytics.renderWorldsOverviewTeaser():"";
+    content=awardBoard(detail,all)+honorsPanel+playoffs(all)+swissPanel(all,sim)+ecoTeaser+highlights()+photos()+participants(detail.placements.map(r=>r.team));
   }else{
     const upcoming=all.filter(m=>m.status!=="finished");
     content=panel("赛事安排",upcoming.length?groupedMatches(upcoming):emptyState("对阵待公布",event.note))+
@@ -243,14 +288,14 @@ function videoArchive(){
  const groups=[...new Set(mediaLibrary.map(x=>x.event))];
  return panel("赛事录像 · "+mediaLibrary.length,groups.map(category=>{
   const items=mediaLibrary.filter(x=>x.event===category);
-  return `<details class="path-toggle library-group"><summary>${escapeHtml(category)} · ${items.length}</summary>${items.map(v=>`<div class="media-deck"><div class="vod-card"><div class="vod-main"><strong>${escapeHtml(v.api_title)}</strong><small>${escapeHtml(v.published_date)} · ${v.official?'官方':'社区'} · ${escapeHtml(v.uploader)}</small></div>${biliButton('https://www.bilibili.com/video/'+v.bvid+'/','▷ 站内播放')}</div><div class="media-screen"></div></div>`).join('')}</details>`;
+  return `<details class="path-toggle library-group"><summary>${escapeHtml(category)} · ${items.length}</summary>${items.map(v=>`<div class="media-deck"><div class="vod-card"><div class="vod-main"><strong>${mediaLink('https://www.bilibili.com/video/'+v.bvid+'/',v.api_title)}</strong><small>${escapeHtml(v.published_date)} · ${v.official?'官方':'社区'} · ${escapeHtml(v.uploader)}</small></div></div></div>`).join('')}</details>`;
  }).join(''));
 }
 function livePage(){
  document.title="直播与回放 · 峡谷赛程";
  const rooms=[["哔哩哔哩","bili",catalog.live_channels.bilibili],["斗鱼","douyu",catalog.live_channels.douyu],["虎牙","huya",catalog.live_channels.huya]];
- const channelList=rooms.map(([name,brand,links])=>`<section class="panel platform-panel brand-${brand}"><div class="panel-heading"><h2>${name}</h2><span class="muted small">${links.length} 个频道</span></div><div class="room-list">${links.map((room,i)=>`<div class="room ${i===0?'main-feed':''}" title="${escapeHtml(room.name+' · '+room.tags.join(' · '))}"><span class="room-monogram">${i===0?'主台':escapeHtml(Array.from(room.name).slice(0,2).join(''))}</span><div><strong>${escapeHtml(room.name)}</strong><small>${escapeHtml(room.tags.join(" · "))}</small></div></div>`).join("")}</div></section>`).join('');
- main.innerHTML=pageHeading("直播与回放","频道资料 · 暂未接入实时直播流","LIVE")+`<div class="rooms channel-columns">${channelList}</div>`+videoArchive()+`<div class="live-schedule">${panel("近期赛程",groupedMatches(sortMatches(catalog.matches.filter(m=>!m.demo&&["live","scheduled"].includes(m.status))).slice(0,5))||emptyState("暂无已确认赛程"),"/matches")}</div>`;
+ const channelList=rooms.map(([name,brand,links])=>`<section class="panel platform-panel brand-${brand}"><div class="panel-heading"><h2>${name}</h2><span class="muted small">${links.length} 个频道</span></div><div class="room-list">${links.map((room,i)=>`<div class="room ${i===0?'main-feed':''}" title="${escapeHtml(room.name+' · '+room.tags.join(' · '))}"><span class="room-monogram">${i===0?'主台':escapeHtml(Array.from(room.name).slice(0,2).join(''))}</span><div><strong>${mediaLink(room.url,room.name)}</strong><small>${escapeHtml(room.tags.join(" · "))}</small></div></div>`).join("")}</div></section>`).join('');
+ main.innerHTML=pageHeading("直播与回放","点击频道名或录像标题，直接前往原平台","LIVE")+`<div class="rooms channel-columns">${channelList}</div>`+videoArchive()+`<div class="live-schedule">${panel("近期赛程",groupedMatches(sortMatches(catalog.matches.filter(m=>!m.demo&&["live","scheduled"].includes(m.status))).slice(0,5))||emptyState("暂无已确认赛程"),"/matches")}</div>`;
 }
 document.addEventListener("click",e=>{
   for(const menu of document.querySelectorAll(".site-actions details[open]")){

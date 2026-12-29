@@ -230,7 +230,7 @@ function gmSubNav(active) {
   const items = [
     ["hub", "/games", "小游戏大厅"],
     ["guess", "/games/guess", "猜选手"],
-    ["bp", "/games/bp", "无畏征召 BP"],["sim","/games/sim","BP 模拟器"],
+    ["bp", "/games/bp", "无畏征召 BP"],
   ];
   return `<nav class="games-subnav" aria-label="小游戏栏目">
     <div class="games-tabs">
@@ -261,7 +261,7 @@ function gamesPage(subPath = "") {
     renderGamesHub();
   } else if (seg === "guess") {
     ensureGamePlayers(renderGuessGame);
-  } else if (seg === "sim") { bpSimPage(); } else if (seg === "bp") {
+  } else if (seg === "bp") {
     renderClassicBpGame();
   } else {
     notFound();

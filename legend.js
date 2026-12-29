@@ -64,17 +64,17 @@ function legendsPage(){
  document.title='老头杯 · 2026 传奇杯 S4 | RFTV';
  const q=new URLSearchParams(location.search),tab=q.get('tab')||'overview';
  const nav={overview:'总览',matches:'赛程与赛果',scrims:'训练赛',compare:'对阵分析',videos:'录像'};
- const intro=`<div class="back-row"><a class="back-link" href="/events">返回赛事</a><a class="more" href="/events/lgc-s4?analysis=1">胜率分析与阵容 →</a><small>北京时间 · 资料更新于 ${escapeHtml(lgc.updated_at)}</small></div><section class="panel"><div class="lg-banner">${legendCover()}<div><small>虎牙传奇杯 · 第四届</small><h1>老头杯 S4</h1><span>2026.12.24 — 2027.01.17</span></div></div>
+ const intro=`<div class="back-row"><a class="back-link" href="/events">返回赛事</a><small>北京时间 · 资料更新于 ${escapeHtml(lgc.updated_at)}</small></div><section class="panel"><div class="lg-banner">${legendCover()}<div><small>虎牙传奇杯 · 第四届</small><h1>老头杯 S4</h1><span>2026.12.24 — 2027.01.17</span></div></div>
  <nav class="event-tabs" aria-label="老头杯栏目">${Object.entries(nav).map(([k,v])=>`<a href="/events/lgc-s4?tab=${k}" aria-current="${k===tab}">${v}</a>`).join('')}</nav></section>`;
  const standings=lgc.standings;
- const gameRows=records=>records.map(r=>`<div class="media-deck"><div class="lg-match"><small>${escapeHtml(r.date.slice(5))}　${escapeHtml(r.time||'')}</small>${legendTeamLink(teams[r.teams[0]].localId)}<a href="/matches/${r.id}" aria-label="比赛详情"><b>${r.score?r.score.join(' : '):'VS'}</b></a>${legendTeamLink(teams[r.teams[1]].localId)}${r.bvid?biliButton('https://www.bilibili.com/video/'+r.bvid+'/','回放'):`<small>${r.score?'已结束':'待开赛'}</small>`}</div><div class="media-screen"></div></div>`).join('');
+ const gameRows=records=>records.map(r=>`<div class="media-deck"><div class="lg-match"><small>${escapeHtml(r.date.slice(5))}　${escapeHtml(r.time||'')}</small>${legendTeamLink(teams[r.teams[0]].localId)}<a href="/matches/${r.id}" aria-label="比赛详情"><b>${r.score?r.score.join(' : '):'VS'}</b></a>${legendTeamLink(teams[r.teams[1]].localId)}${r.bvid?mediaLink('https://www.bilibili.com/video/'+r.bvid+'/','回放'):`<small>${r.score?'已结束':'待开赛'}</small>`}</div></div>`).join('');
  const table=`<div class="stat-scroll"><table class="club-table"><thead><tr><th>战队</th><th>队长</th><th>正赛胜负</th><th>小局</th><th>胜率</th></tr></thead><tbody>${standings.map(t=>`<tr><td>${legendTeamLink(t.id)}</td><td>${escapeHtml(t.captain)}</td><td>${t.official.join(' – ')}</td><td>${lgc.records.filter(r=>r.type==='official'&&r.teams.includes(t.id)).reduce((s,r)=>s.map((v,i)=>v+r.score[(i+r.teams.indexOf(t.id))%2]),[0,0]).join(' – ')}</td><td>${t.official_winrate==null?'—':t.official_winrate+'%'}</td></tr>`).join('')}</tbody></table></div>`;
  const games=eventMatches(lgc.event_id);
  let content;
  if(tab==='scrims'){
   content=legendScrims();
  }else if(tab==='videos'){
-  content=panel('赛事录像 · 社区录播',gameRows(games.filter(r=>r.bvid).reverse())+`<div class="media-deck"><div class="vod-card">选人大会 · 组队回顾 ${biliButton('https://www.bilibili.com/video/BV1L7UxzqEw9/','播放')}</div><div class="media-screen"></div></div>`);
+  content=panel('赛事录像 · 社区录播',gameRows(games.filter(r=>r.bvid).reverse())+`<div class="media-deck"><div class="vod-card">${mediaLink('https://www.bilibili.com/video/BV1L7UxzqEw9/','选人大会 · 组队回顾')}</div></div>`);
  }else if(tab==='matches'){
   content=[...new Set(games.map(r=>r.round))].map(stage=>panel(escapeHtml(stage)+' · BO'+games.find(r=>r.round===stage).best_of,gameRows(games.filter(r=>r.round===stage)))).join('');
  }else if(tab==='compare'){
@@ -142,7 +142,7 @@ function legendMatchPage(id){
  if(!m)return notFound();
  const [a,b]=m.teams.map(key=>teams[key]);
  document.title=a.short+' vs '+b.short+' · 老头杯 S4 | RFTV';
- const video=m.bvid?`<div class="media-deck"><div class="vod-card">社区录播 ${biliButton('https://www.bilibili.com/video/'+m.bvid+'/','播放回放')}</div><div class="media-screen"></div></div>`:'';
+ const video=m.bvid?`<div class="media-deck"><div class="vod-card">${mediaLink('https://www.bilibili.com/video/'+m.bvid+'/','社区录播')}</div></div>`:'';
  main.innerHTML=`<div class="event-stack"><div class="back-row"><a class="back-link" href="/events/lgc-s4">老头杯 S4</a><a href="${m.score?'/results':'/matches'}?event=lgc-s4">本届${m.score?'赛果':'赛程'} →</a></div>
  ${panel(escapeHtml(m.round)+' · BO'+m.best_of,`<div class="lg-score">${teamLink(a.id)}<strong>${m.score?m.score.join(' : '):'VS'}</strong>${teamLink(b.id)}</div><p class="club-note">${dateParts(m.start).long} 北京时间 · ${statuses[m.status]}</p>${video}`)}
  <h2>组队名单</h2><div class="lg-grid">${legendRoster(a)}${legendRoster(b)}</div></div>`;

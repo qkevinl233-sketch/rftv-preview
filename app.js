@@ -415,9 +415,9 @@ function matchPage(matchId) {
       </div>
       ${bpGameBar}
       ${draftHtml(match, game)}
-${RFTVAnalytics.renderMatchDuelPanel(match,game,"mid")}
       ${lineupPanel}
       ${matchStats(match, statsScope)}
+      ${typeof RFTVAnalytics!=="undefined"?RFTVAnalytics.renderMatchDuelPanel(match, game, "mid"):""}
     </div><aside class="sidebar">${panel("同阶段比赛", related.length ? `<div class="side-list">${related.map(item => `<a class="side-item" href="/matches/${escapeHtml(item.id)}">${item.teams.map(id => escapeHtml(teams[id].short)).join(" vs ")}<small>${escapeHtml(item.round || stages[item.stage])} · ${dateParts(item.start).monthDay} ${item.score ? item.score.join(" : ") : statuses[item.status]}</small></a>`).join("")}</div>` : emptyState("暂无其他比赛"))}
 ${spotlight()}</aside></div>`;
 }
@@ -449,9 +449,14 @@ function render() {
   else if (path.startsWith("/teams/")) teamPage(path.slice(7));
   else if (path === "/events") eventsPage();
   else if (path.startsWith("/events/")) eventPage(path.slice(8));
+  else if (path === "/compare" && typeof RFTVAnalytics !== "undefined") {
+    const q = new URLSearchParams(location.search);
+    RFTVAnalytics.renderComparePage(q.get("a") || "", q.get("b") || "", q.get("event") || "worlds-2026");
+  }
   else if (path.startsWith("/matches/lgc-s4-")) legendMatchPage(path.slice(9));
   else if (path.startsWith("/matches/")) matchPage(path.slice(9));
   else notFound();
+  Scout.mount(path);
   
 }
 
@@ -525,7 +530,7 @@ document.addEventListener("click", async event => {
   const url = new URL(anchor.href, location.origin);
   if (url.origin !== location.origin) return;
   url.pathname = sitePath(url.pathname);
-  if (!/^\/(?:(?:matches|players|teams|news|events|live|games|results)(?:\/|$)|$)/.test(url.pathname)) return;
+  if (!/^\/(?:(?:matches|players|teams|news|events|live|games|results|compare)(?:\/|$)|$)/.test(url.pathname)) return;
   event.preventDefault();
   if (anchor.hasAttribute("data-return") && history.state?.from) {
     saveScroll();
@@ -550,7 +555,7 @@ async function fetchCatalog() {
     const controller=new AbortController();
     const timer=setTimeout(()=>controller.abort(),20000);
     try {
-      const response=await fetch("/rftv-preview/catalog.json?v=b183ce31751d5483",{signal:controller.signal,cache:i?"reload":"default"});
+      const response=await fetch("/rftv-preview/catalog.json?v=f43e52c20b9dacfc",{signal:controller.signal,cache:i?"reload":"default"});
       if (!response.ok) throw new Error("Catalog HTTP "+response.status);
       return await response.json();
     } catch(error) {
