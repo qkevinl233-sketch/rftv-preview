@@ -170,8 +170,9 @@ function regionTabs(path,query,records,isPlayers=false){
  const link=(k,label,count)=>{
   const params=new URLSearchParams(query);
   params.delete('page');
+  if(isPlayers)params.delete('club');
   if(k)params.set('region',k);else params.delete('region');
-  return `<a href="${escapeHtml(routeUrl(path,params))}" ${(query.get('region')||'')===k?'aria-current="page"':''}>${label} <small>${count}</small></a>`;
+  return `<a href="${escapeHtml(routeUrl(path,params))}" ${(query.get('region')||'')===k?'aria-current="page"':''}><span>${label}<small>${count}</small></span></a>`;
  };
  return `<nav class="region-bar" aria-label="按赛区筛选">${link('','全部',records.length)}${[...leagueOrder,...(isPlayers?['unknown']:[])].map(k=>link(k,k==='unknown'?'待确认':k,records.filter(r=>r.regions.includes(k)).length)).join('')}</nav>`;
 }
@@ -179,9 +180,10 @@ function teamsPage(){
  const query=new URLSearchParams(location.search);
  const region=query.get('region');
  const list=catalog.rankings.map(r=>({...r,regions:[r.league]}));
+ const order=directoryOrder(query,list,{rank:["排名",r=>r.rank],team:["战队",r=>teams[r.team].name],score:["积分",r=>r.score]});
  document.title='队伍 · 峡谷赛程';
  main.innerHTML=`<div class="page-heading"><h1>职业队伍</h1><span class="muted small">全球战力榜 · ${escapeHtml(list[0]?.date||'')}</span></div>
- ${regionTabs('/teams',query,list)}
+ ${regionTabs('/teams',query,list)}${order}
  <div class="league-grid">${leagueOrder.filter(k=>!region||k===region).map(k=>{
   const rows=list.filter(r=>r.league===k);
   return panel(k+' · '+leagueNames[k],rows.map(r=>`<a class="league-row" href="/teams/${encodeURIComponent(r.team)}"><b>#${r.rank}</b>${emblem(r.team)}<strong>${escapeHtml(teams[r.team].name)}</strong><small>${r.score}</small></a>`).join('')||emptyState('暂无排名'));

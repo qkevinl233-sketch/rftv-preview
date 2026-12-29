@@ -198,12 +198,12 @@ function matchStats(m,scope="all") {
     return `<table class="hltv-stats-table ${isAll?"mode-all":"mode-game"}">
       <thead>
         <tr>
-          <th class="col-player"><div class="st-team-head"><a class="match-club" href="/teams/${encodeURIComponent(teamId)}">${emblem(teamId)}<strong>${escapeHtml(teams[teamId].short)}</strong></a>${sideBadge}${winBadge}</div></th>
+          <th class="col-player"><div class="st-team-head"><a class="match-club" href="/teams/${encodeURIComponent(teamId)}">${emblem(teamId)}<strong>${escapeHtml(teams[teamId].short)}</strong></a>${sideBadge}${winBadge}<span class="sort-player">选手</span></div></th>
           <th class="col-num">K-D-A</th>
           <th class="col-num">补刀</th>
           <th class="col-num">经济</th>
           <th class="col-num">伤害</th>
-          <th class="col-num">RIX ${typeof RFTVAnalytics!=="undefined"?RFTVAnalytics.rixHelpBtn():""}</th>
+          <th class="col-num">RIX</th>
         </tr>
       </thead>
       <tbody>
@@ -212,7 +212,7 @@ function matchStats(m,scope="all") {
             .map(g=>g.advanced?.players.find(v=>v.player===r.player));
           const sumOf=key=>stats.length&&stats.every(p=>Number.isFinite(p?.[key]))?stats.reduce((sum,p)=>sum+p[key],0):null;
           const csVal=sumOf("cs"),goldVal=sumOf("gold"),dmgVal=sumOf("damage");
-          const totals=`<td class="col-num">${csVal!=null?csVal:"—"}</td><td class="col-num">${goldVal!=null?fmtK(goldVal):"—"}</td><td class="col-num">${dmgVal!=null?fmtK(dmgVal):"—"}</td>`;
+          const totals=`<td class="col-num">${csVal!=null?csVal:"—"}</td><td class="col-num" data-value="${goldVal??""}">${goldVal!=null?fmtK(goldVal):"—"}</td><td class="col-num" data-value="${dmgVal??""}">${dmgVal!=null?fmtK(dmgVal):"—"}</td>`;
           const rixVal=r.rixN?(r.rixSum/r.rixN):null;
           const hStdVal=r.rixN?(r.hStdSum/r.rixN):null;
           const rixCls=rixVal!=null&&typeof RFTVAnalytics!=="undefined"?RFTVAnalytics.rixClass(rixVal):"muted";
@@ -230,7 +230,7 @@ function matchStats(m,scope="all") {
             return `<tr class="${isPom?"mvp-row":""}">
               <td class="col-player"><strong class="st-player-name">${profileLink(r)}${pomBadge}</strong></td>
               <td class="col-num kda-cell">${r.k}-${r.d}-${r.a}</td>
-              ${totals}<td class="col-num">${rixCell}</td></tr>`;
+              ${totals}<td class="col-num" data-value="${rixVal??""}">${rixCell}</td></tr>`;
           }
           const breakdownRow=r.dim100?`<tr id="${subId}" class="rix-sub-row" hidden><td colspan="6"><div class="rix-sub-grid">
             ${[["作战",r.dim100.combat],["资源效率",r.dim100.efficiency],["对位压制",r.dim100.matchup],["功能参与",r.dim100.utility],["战局影响",r.dim100.impact]].map(([lbl,val])=>`<div class="rsg-item"><span>${lbl}</span><div class="rsg-bar"><i style="width:${val}%"></i></div><b>${val}</b></div>`).join("")}
@@ -245,7 +245,7 @@ function matchStats(m,scope="all") {
               </div>
             </td>
             <td class="col-num kda-cell">${r.k}-${r.d}-${r.a}</td>
-            ${totals}<td class="col-num">${rixCell}</td></tr>${breakdownRow}`;
+            ${totals}<td class="col-num" data-value="${rixVal??""}">${rixCell}</td></tr>${breakdownRow}`;
         }).join("")}
       </tbody>
     </table>`;
@@ -254,7 +254,7 @@ function matchStats(m,scope="all") {
   const objStrip=!isAll&&activeGame&&typeof RFTVAnalytics!=="undefined"?RFTVAnalytics.renderObjectivesStrip(m,activeGame):"";
   const laneDiff=typeof RFTVAnalytics!=="undefined"&&typeof RFTVAnalytics.renderLaneDiffPanel==="function"?RFTVAnalytics.renderLaneDiffPanel(m,isAll?null:activeGame):"";
   return `<section id="stats" class="panel">
-    <div class="panel-heading"><h2><span class="section-mark"></span>比赛数据</h2><div class="an-head-actions"><span class="muted">${isAll?"全场累计 · 胜方 POM":`第 ${activeGame.number} 局 · 点 RIX 看拆解`}</span><button type="button" class="an-act-btn primary" data-share-card="match" data-sc-mid="${escapeHtml(m.id)}" data-sc-scope="${escapeHtml(String(isAll?"all":activeGame.number))}">生成战报图</button></div></div>
+    <div class="panel-heading"><h2><span class="section-mark"></span>比赛数据</h2><div class="an-head-actions">${typeof RFTVAnalytics!=="undefined"?RFTVAnalytics.rixHelpBtn():""}<span class="muted">${isAll?"全场累计 · 胜方 POM":`第 ${activeGame.number} 局 · 点 RIX 看拆解`}</span><button type="button" class="an-act-btn primary" data-share-card="match" data-sc-mid="${escapeHtml(m.id)}" data-sc-scope="${escapeHtml(String(isAll?"all":activeGame.number))}">生成战报图</button></div></div>
     ${tabs}
     ${objStrip}
     <div class="hltv-stats-stack">${m.teams.map(buildTeamTable).join("")}</div>${laneDiff}${activeGame?advancedStats(activeGame):""}
@@ -288,6 +288,12 @@ function initDirectory(data) {
       if(!record.matches.includes(match))record.matches.push(match);
     }
   }
+  for(const [id,info] of Object.entries(data.details)){
+    if(info.photo&&!playerImages[id]&&!info.photo.startsWith('/rftv-preview/assets/'))delete info.photo;
+  }
+  for(const [id,url] of Object.entries(playerImages)){
+    if(data.players[id])(data.details[id]??={}).photo=url;
+  }
   directoryData={...data,records};
   const teamRegions=new Map(catalog.rankings.map(r=>[r.team,r.league]));
   const membership=new Map(Object.entries(activeSquads).flatMap(([club,s])=>Object.values(s.roles).flat().map(id=>[id,club])));
@@ -295,14 +301,16 @@ function initDirectory(data) {
     const world=teams[rosterTeam(id)];
     const club=data.details[id]?.team||p.team;
     const declared=club?Object.values(teams).find(c=>[c.short,c.name].some(v=>normalizeSearch(v)===normalizeSearch(club))):null;
-    const t=teams[membership.get(id)]||(!activeSquads[declared?.id]?declared:null);
+    const link=data.clubs?.[id];
+    const t=data.clubs?teams[link?.current]:teams[membership.get(id)]||(!activeSquads[declared?.id]?declared:null);
+    const seasonClubs=link?.season||[];
     const region=teamRegions.get(t?.id)||'unknown';
     const seasonRegions=[...new Set((catalog.rosters.history[id]||[]).map(([ev])=>ev.split('/')).filter(([k,y])=>leagueOrder.includes(k)&&y==='2026').map(([k])=>k))];
     const aliases={"70299":"南大根 迪亚布尔","1971":"李相赫 飞科 大魔王","35381":"左手","52625":"阿宾"};
     const terms=[p.id,aliases[id],data.details?.[id]?.handle,p.title,p.name,p.romanized_name,data.details?.[id]?.team,p.team,t?.short,t?.name,...(catalog.rosters.history[id]||[]).map(r=>r[1])].filter(Boolean).join(" ").toLowerCase();
     const compact=terms.split(" ").map(normalizeSearch).join("|");
     const names=[p.id,aliases[id],data.details?.[id]?.handle,p.name,p.romanized_name,p.title].filter(Boolean).map(normalizeSearch).join("|");
-    return {id,p,terms,t,world,region,seasonRegions,names,compact:compact+"|"+names};
+    return {id,p,terms,t,world,region,seasonRegions,seasonClubs,names,compact:compact+"|"+names};
   }).sort((a,b)=>(records[b.id]?.matches.length||0)-(records[a.id]?.matches.length||0)||a.p.id.localeCompare(b.p.id));
 }
 function playersPage(id) {
@@ -331,14 +339,26 @@ function playersPage(id) {
     return (!val('role')||position(p).includes(val('role'))) &&
       (!val('status')||(p.status||'').toLowerCase()===val('status')) &&
       (!val('country')||countryInfo(p.country).label===countryInfo(val('country')).label) &&
-      (!val('club')||world?.id===val('club')) &&
+      (!val('world')||world?.id===val('world')) &&
       (!val('age')||a!=null&&(val('age')==='u20'?a<20:val('age')==='20'?a>=20&&a<25:a>=25)) &&
       (!val('photo')||directoryData.details[id]?.photo) &&
       (!val('mvp')||worldMVP(id).length);
   });
   const historic=val("season")==="2026";
-  const records=filtered.map(r=>({...r,regions:historic?(r.seasonRegions.length?r.seasonRegions:['unknown']):[r.region]}));
-  const entries=records.filter(r=>!val("region")||r.regions.includes(val("region")));
+  const leagues=new Map(catalog.rankings.map(r=>[r.team,r.league]));
+  const records=filtered.map(r=>{
+    const useSeason=historic||(!r.t&&val('season')!=='current');
+    const ids=useSeason?r.seasonClubs:[r.t?.id].filter(Boolean);
+    const regions=ids.length?[...new Set(ids.map(k=>leagues.get(k)))]:useSeason&&r.seasonRegions.length?r.seasonRegions:['unknown'];
+    return {...r,ids,regions,useSeason};
+  });
+  const entries=records.filter(r=>(!val('club')||r.ids.includes(val('club')))&&(!val("region")||r.regions.includes(val("region"))));
+  const options=catalog.rankings.filter(r=>!val('region')||r.league===val('region')).map(r=>[r.team,r.league+' · '+teams[r.team].short]);
+  function affiliation(r){
+    const labels=r.ids.filter(k=>(!val('region')||leagues.get(k)===val('region'))&&(!val('club')||k===val('club'))).map(k=>leagues.get(k)+' · '+teams[k].short);
+    return labels.length?'<small>'+escapeHtml((r.useSeason?'2026 参赛 · ':'')+labels.join(' / '))+'</small>':'';
+  }
+  const order=directoryOrder(query,entries,{id:["选手 ID",x=>x.p.id],name:["姓名",x=>x.p.name||x.p.romanized_name||null],country:["国家或地区",x=>x.p.country?countryInfo(x.p.country).label:null]});
   const pages=Math.max(1,Math.ceil(entries.length/30));
   const page=Math.min(pages,Math.max(1,parseInt(val("page"))||1));
   const href=n=>{const params=new URLSearchParams(query);params.set("page",n);return routeUrl("/players",params);};
@@ -347,10 +367,10 @@ function playersPage(id) {
   document.title="选手 · 峡谷赛程";
   main.innerHTML=`<div class="page-heading page-heading-flex"><div><h1>职业选手</h1><span class="muted small">找到 ${entries.length} 位选手</span></div><div class="ph-actions"><a class="an-act-btn primary" href="/compare">1v1 雷达对比</a><a class="an-act-btn" href="/players?compare=1">同位置小局对比</a></div></div><div class="page-grid"><section class="panel">${regionTabs('/players',query,records,true)}<form class="player-filter scout"><input type="hidden" name="region" value="${escapeHtml(val('region'))}"><input name="q" aria-label="搜索选手" placeholder="游戏 ID、姓名、战队" value="${escapeHtml(val('q'))}">
     ${select("role","全部位置",Object.entries(rolesCN))}${select("status","全部状态",Object.entries(stateCN).filter(([k])=>!['acive','passed away'].includes(k)))}
-    ${'<select name="country" aria-label="国家和地区">'+option('',"国家和地区",val('country'))+countriesList.map(k=>option(k,k,val('country')?countryInfo(val('country')).label:'')).join('')+'</select>'}${select('club','2026 世界赛战队',clubs.map(k=>[k,teams[k].short]))}
+    ${'<select name="country" aria-label="国家和地区">'+option('',"国家和地区",val('country'))+countriesList.map(k=>option(k,k,val('country')?countryInfo(val('country')).label:'')).join('')+'</select>'}${select('club','全部战队',options)}${select('world','国际赛战队',clubs.map(k=>[k,teams[k].short]))}
     ${select('age','全部年龄',[['u20','20 岁以下'],['20','20–24 岁'],['25','25 岁及以上']])}
-    <div>${select("season","按所属战队",[["2026","按 2026 参赛记录"]])}${check('photo','有照片')}${check('mvp','世界赛 FMVP')}<a href="/players">重置</a><button class="primary-button">搜索</button></div></form>
-    <div class="scout-grid">${entries.slice((page-1)*30,page*30).map(({p,id})=>`<a class="scout-card" href="/players/${id}">${portrait(id)}<strong>${escapeHtml(p.id)}</strong><small>${escapeHtml(p.name||p.romanized_name||'—')}</small><small>${nationality(p.country)}</small></a>`).join("")}</div>${entries.length?'':emptyState("未找到选手","可更换选手 ID 或清除筛选。","/players","全部选手")}
+    <div>${select("season","现队优先 · 参赛补充",[["current","仅按现所属战队"],["2026","按 2026 参赛记录"]])}${check('photo','有照片')}${check('mvp','世界赛 FMVP')}<a href="/players">重置</a><button class="primary-button">搜索</button></div></form>
+    ${order}<div class="scout-grid">${entries.slice((page-1)*30,page*30).map(r=>{const {p,id}=r;return `<a class="scout-card" href="/players/${id}">${portrait(id)}<strong>${escapeHtml(p.id)}</strong><small>${escapeHtml(p.name||p.romanized_name||'—')}</small><small>${nationality(p.country)}</small>${affiliation(r)}</a>`}).join("")}</div>${entries.length?'':emptyState("未找到选手","可更换选手 ID 或清除筛选。","/players","全部选手")}
     <div class="pagination">${page>1?`<a href="${href(page-1)}">上一页</a>`:""}<span>${page} / ${pages}</span>${page<pages?`<a href="${href(page+1)}">下一页</a>`:""}</div></section><aside class="sidebar">${rankings()}</aside></div>`;
 }
 document.addEventListener("submit",e=>{
@@ -481,7 +501,7 @@ document.addEventListener("click",e=>{
 });
 
 function loadPlayers(){
-  return directoryRequest??=fetch("/rftv-preview/players.json?v=9223152c80f6b297").then(r=>{if(!r.ok)throw Error();return r.json();}).then(initDirectory);
+  return directoryRequest??=fetch("/rftv-preview/players.json?v=f99e62072f1582bb").then(r=>{if(!r.ok)throw Error();return r.json();}).then(initDirectory);
 }
 
 

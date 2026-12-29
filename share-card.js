@@ -147,7 +147,7 @@ const RFTVShareCard = (() => {
     const evName = events?.[eventId]?.short || "2026 世界赛";
     drawHeaderFooter(ctx, W, H, P, `${evName} · 选手 5+1 能力战报`);
 
-    const pSrc = catalog?.player_details?.[pid]?.photo || (typeof directoryData !== "undefined" ? directoryData?.details?.[pid]?.photo : "") || `/rftv-preview/assets/players/${encodeURIComponent(pid)}.jpg`;
+    const pSrc = playerImages[pid] || "/rftv-preview/assets/player-placeholder.svg";
     const photo = await loadImg(pSrc);
     const logo = await loadImg(teams?.[p.team]?.logo || "");
 
@@ -376,7 +376,7 @@ const RFTVShareCard = (() => {
     const evName = events?.[eventId]?.short || "2026 世界赛";
     drawHeaderFooter(ctx, W, H, P, `${evName} · 1v1 选手数据对比`);
 
-    const getPh = pid => catalog?.player_details?.[pid]?.photo || (typeof directoryData !== "undefined" ? directoryData?.details?.[pid]?.photo : "") || `/rftv-preview/assets/players/${encodeURIComponent(pid)}.jpg`;
+    const getPh = pid => playerImages[pid] || "/rftv-preview/assets/player-placeholder.svg";
     const [phA, phB] = await Promise.all([
       loadImg(getPh(pidA)),
       loadImg(getPh(pidB)),

@@ -69,9 +69,7 @@ const RFTVAnalytics = (() => {
   }
 
   function playerPhoto(pid) {
-    return playerImages[pid] || catalog?.player_details?.[pid]?.photo
-      || (typeof directoryData !== "undefined" ? directoryData?.details?.[pid]?.photo : "")
-      || "/rftv-preview/assets/player-placeholder.svg";
+    return playerImages[pid] || "/rftv-preview/assets/player-placeholder.svg";
   }
 
   function ensure(eventId = "worlds-2026") {

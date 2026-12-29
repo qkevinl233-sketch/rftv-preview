@@ -1,0 +1,105 @@
+"use strict";
+(()=>{
+ const selector="table thead th,.stat-list>div:first-child>span,.prizes>.place-line.head>span";
+ const collator=new Intl.Collator('zh-CN',{numeric:true});
+ function key(cell,title){
+  if(!cell)return null;
+  if(title==="选手"&&cell.querySelector(".st-player-name"))return cell.querySelector(".st-player-name").firstChild.textContent.trim();
+  const value=(cell.dataset.value??cell.textContent).trim().replaceAll(",","");
+  if(!value||/^(?:—+|–|-|N\/A|暂无|待定)$/i.test(value))return null;
+  if(/^(选手|战队|队伍|队长|位置|英雄|使用者|对位英雄|参赛队伍|对阵|赛事|赛果)$/.test(title))return value;
+  const kda=value.match(/^(\d+)\s*[-/]\s*(\d+)\s*[-/]\s*(\d+)$/);
+  if(kda&&/K.?D.?A/i.test(title))return (+kda[1]+ +kda[3])/Math.max(1,+kda[2]);
+  const clock=value.match(/^(\d+):(\d+)$/);
+  if(clock)return +clock[1]*60 + +clock[2];
+  const record=value.match(/^(\d+)\s*[–:/-]\s*(\d+)$/);
+  if(record)return +record[1]*10000-record[2];
+  const n=value.match(/^[¥$#￥]?\s*([+−-]?\d+(?:\.\d+)?)\s*([kKmM万亿]?)/);
+  if(!n)return value;
+  return Number(n[1].replace('−','-'))*({k:1000,m:1000000,万:10000,亿:100000000}[n[2].toLowerCase()]||1);
+ }
+ function prepare(root){
+  for(const h of root.querySelectorAll(selector)){
+   if(h.hasAttribute("data-order-label")||h.matches("[colspan]"))continue;
+   const label=h.matches(".col-player")?"选手":h.firstChild?.textContent.trim()||h.textContent.trim();
+   if(!label||["战报","最近对局","操作","回放"].includes(label))continue;
+   h.dataset.orderLabel=label;
+   h.tabIndex=0;
+   if(h.tagName!=="TH")h.setAttribute("role","button");
+   h.title=label==="K-D-A"?"按 (击杀 + 助攻) ÷ max(1, 死亡) 排序":"点击按"+label+"排序";
+  }
+ }
+ function order(h){
+  const head=h.parentElement,table=h.closest("table");
+  const index=Array.from(head.children).indexOf(h);
+  const desc=h.getAttribute("aria-sort")!=="descending";
+  for(const col of head.children)col.removeAttribute("aria-sort");
+  h.setAttribute("aria-sort",desc?"descending":"ascending");
+  if(h.matches("[data-ev-sort],[data-pcm-sort]")){
+   // Keep full-dataset sorting before the analytics panel takes its top 24.
+   const field=h.hasAttribute("data-ev-sort")?"evDir":"pcmDir";
+   h.dataset[field]=desc?"desc":"asc";
+   const list=Array.from(main.querySelectorAll("table")),pos=list.indexOf(table);
+   requestAnimationFrame(()=>{
+    const next=main.querySelectorAll("table")[pos]?.tHead?.rows[0]?.cells[index];
+    if(next&&!next.hasAttribute("aria-sort")&&next.textContent.replace(/[⇅▴▾]/g,"").trim()===h.dataset.orderLabel){
+     next.setAttribute("aria-sort",desc?"descending":"ascending");
+     if(document.activeElement===document.body)next.focus({preventScroll:true});
+    }
+   });
+   return;
+  }
+  head.querySelectorAll('.sorted').forEach(el=>el.classList.remove('sorted'));
+  const body=table?table.tBodies[0]:head.parentElement;
+  if(!body)return;
+  const groups=[];
+  for(const row of body.children){
+   if(row===head)continue;
+   if(row.classList.contains("rix-sub-row")){groups.at(-1)?.rows.push(row);continue}
+   groups.push({rows:[row],value:key(row.children[index],h.dataset.orderLabel)});
+  }
+  groups.sort(({value:a},{value:b})=>{
+   if(a===null||b===null)return (a===null)-(b===null);
+   return (desc?-1:1)*(typeof a==="number"&&typeof b==="number"?a-b:collator.compare(a,b));
+  });
+  body.append(...groups.flatMap(g=>g.rows));
+ }
+ document.addEventListener("click",e=>{
+  const h=e.target.closest("[data-order-label]");
+  if(h&&!e.target.closest("a,button,input,select"))order(h);
+ },true);
+ document.addEventListener("keydown",e=>{
+  if(e.target.matches("[data-order-label]")&&["Enter"," "].includes(e.key)){
+   e.preventDefault();e.target.click();
+  }
+ });
+ const root=document.querySelector("#main");
+ new MutationObserver(changes=>{
+  for(const change of changes)for(const node of change.addedNodes)
+   if(node.nodeType===1&&!node.matches("tr,.rix-sub-row"))prepare(node);
+ }).observe(root,{childList:true,subtree:true});
+ prepare(root);
+})();
+
+function directoryOrder(query,rows,fields){
+ const selected=query.get("order"),asc=query.get("direction")==="asc";
+ if(Object.hasOwn(fields,selected)){
+  const get=fields[selected][1],collator=new Intl.Collator("zh-CN",{numeric:true});
+  rows.sort((a,b)=>{
+   const x=get(a),y=get(b);
+   if(x==null||y==null)return (x==null)-(y==null);
+   return (asc?1:-1)*(typeof x==="number"?x-y:collator.compare(x,y));
+  });
+ }
+ return `<div class="directory-order" aria-label="排序">${Object.entries(fields).map(([key,[label]])=>{
+  const active=key===selected;
+  return `<button type="button" data-list-order="${key}" aria-pressed="${active}" data-direction="${active&&!asc?'asc':'desc'}">${label} ${active?asc?'↑':'↓':'↕'}</button>`;
+ }).join("")}</div>`;
+}
+document.addEventListener("click",e=>{
+ const b=e.target.closest("[data-list-order]");
+ if(!b)return;
+ const q=new URLSearchParams(location.search);
+ q.set("order",b.dataset.listOrder);q.set("direction",b.dataset.direction);q.delete("page");
+ navigate(routeUrl(currentUrl().split(/[?#]/)[0],q),{keepScroll:true});
+});

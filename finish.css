@@ -1,0 +1,48 @@
+/* Keep gold on highlights and rules. Body links use ink on light surfaces. */
+:root{--accent:#bf9853;--link:#665439;--gilt:#dfc38b;--gold-ink:#624f30}
+:root[data-theme=dark]{--accent:#e5c892;--link:#ecd4a9;--gilt:#e4c58e;--gold-ink:#ecd4a9}
+body :is(a.primary-button,button.primary-button,.an-act-btn.primary,.primary-button:visited){background:var(--gilt);border-color:var(--accent);color:#231f19}
+body :is(a.primary-button,button.primary-button,.an-act-btn.primary):hover{background:#eed7aa;color:#1d1c19}
+body :is(.sub-tabs,.club-tabs,.event-tabs,.an-tabs,.site-nav,.stats-tabs) :is(.active,[aria-current=page]){
+ color:var(--text);box-shadow:inset 0 -2px var(--accent);background:color-mix(in srgb,var(--gilt) 14%,var(--panel))}
+body :is(.sc-bar,.sc-section,.club-table,.hltv-stats-table,.an-matrix-table,.news-center,.team-chip) a:not(.primary-button):not(:hover){color:var(--text)}
+body .section-mark{background:var(--gilt)}
+body .an-matrix-table thead th.sortable.sorted:not([aria-sort]){box-shadow:none;background:var(--heading);color:var(--text)}
+body [data-order-label]{cursor:pointer;user-select:none;white-space:nowrap;touch-action:manipulation}
+[data-order-label] .sort-arrow{display:none}
+[data-order-label]::after{content:"↕";margin-left:3px;font-size:10px;opacity:.55}
+[data-order-label][aria-sort=descending]::after{content:"↓";opacity:1}
+[data-order-label][aria-sort=ascending]::after{content:"↑";opacity:1}
+body #main [data-order-label]:is(:hover,[aria-sort],:focus-visible){color:var(--text);background:color-mix(in srgb,var(--gilt) 18%,var(--panel));box-shadow:inset 0 -2px var(--accent)}
+[data-order-label]:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
+@media(max-width:640px){
+ #main .hltv-stats-table.mode-game thead tr{display:grid!important;grid-template-columns:1.25fr .85fr .95fr .95fr 1fr}
+ #main .hltv-stats-table.mode-game thead th.col-player{grid-column:1/-1}
+ #main .hltv-stats-table.mode-game thead th.col-num{display:flex!important;align-items:center;justify-content:center;padding:7px 0;width:auto!important;font-size:11px;min-height:34px}
+ #main .hltv-stats-table th[data-order-label]::after{font-size:9px;margin-left:1px}
+ #main .hltv-stats-table.mode-all thead th.col-num{font-size:11px;padding-inline:1px}
+}
+
+body .nav-shell nav a.active{color:var(--text)}
+body .nav-shell nav a.active:after{background:var(--accent)}
+body .sub-tabs button.active{border-bottom-color:var(--accent)}
+body .directory-order{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:8px 12px;background:var(--panel);border-bottom:1px solid var(--line)}
+body .directory-order button{color:var(--muted);font-size:13px;padding:6px 9px;border:none;background:transparent;cursor:pointer}
+body .directory-order button:is(:hover,[aria-pressed=true]){color:var(--text);box-shadow:inset 0 -2px var(--accent)}
+#main .col-player[data-order-label]::after{display:none}
+.sort-player{margin-left:auto;font-size:11px;color:var(--muted);white-space:nowrap}
+.sort-player:after{content:" ↕"}
+[aria-sort=descending] .sort-player:after{content:" ↓"}
+[aria-sort=ascending] .sort-player:after{content:" ↑"}
+@media(max-width:640px){.mode-all .sort-player{display:none}}
+body .region-bar a{display:flex;align-items:center;justify-content:center;flex:1 0 auto;padding:12px 25px;white-space:nowrap;line-height:1.25}
+body .region-bar a span{position:relative}
+body .region-bar a small{position:absolute;left:calc(100% + 4px);top:50%;transform:translateY(-50%);font-size:10px;font-weight:400;line-height:1}
+@media(max-width:760px){body .region-bar{display:grid;grid-template-columns:repeat(4,minmax(0,1fr))}body .region-bar a{min-width:0;padding:10px 0;font-size:12px}body .region-bar:has(a:nth-child(7):last-child){grid-template-columns:repeat(12,1fr)}body .region-bar:has(a:nth-child(7):last-child) a{grid-column:span 3}body .region-bar:has(a:nth-child(7):last-child) a:nth-child(n+5){grid-column:span 4}body .region-bar:has(a:nth-child(8)) a:nth-child(8) span{margin-right:16px}body .region-bar a small{font-size:9px;left:calc(100% + 3px)}}
+/* Keep team marks on the text midline without a floating shadow. */
+body .team-emblem{vertical-align:middle;line-height:1;place-items:center}
+body .league-row .team-emblem{height:32px}
+body .team-emblem img{display:block;object-fit:contain;object-position:center;filter:none!important}
+:root:not([data-theme=dark]) body .team-emblem img:is([src$="/dk.png"],[src$="/g2.png"],[src$="/gx.png"],[src$="/pain.png"],[src$="/sk.png"],[src$="/tlaw.png"],[src$="/tsw.png"]){filter:brightness(.2)!important}
+:root:not([data-theme=dark]) body .team-emblem img:is([src$="/hle.png"],[src$="/mvk.png"],[src$="/kbm.png"]){filter:drop-shadow(0 0 .55px #334155)!important}
+:root[data-theme=dark] body .team-emblem img:is([src$="/ig.png"],[src$="/fur.png"],[src$="/fx.png"],[src$="/th.png"],[src$="/cfo.png"],[src$="/navi.png"]){filter:drop-shadow(0 0 .65px #fff)!important}
