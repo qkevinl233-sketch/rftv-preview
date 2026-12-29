@@ -35,13 +35,16 @@ function awardBoard(detail,matches) {
     groups.get(place.rank).push(place);
   }
   const mvp=detail.mvp;
-  const final=matches.at(-1);
+  const final=matches.find(m=>m.round==="总决赛"||m.round==="决赛")||matches.at(-1);
+  const prizePanel=panel("奖金分配",`<div class="prizes"><div class="place-line head"><span>名次</span><span>参赛队伍</span><span>每队奖金 · USD</span></div>
+    ${[...groups].map(([rank,list])=>`<div class="place-line"><b>${rank==="1"?"冠军":rank==="2"?"亚军":rank.replace("-","–")}</b><div>${list.map(r=>teamLink(r.team)).join("")}</div><strong>${money(list[0].usd)}</strong></div>`).join("")}</div>`);
+  if(!mvp||!final)return prizePanel;
   const team=final.teams.find(t=>final.games.some(g=>g.lineups?.[t]?.some(p=>p.player.toLowerCase()===mvp.name.toLowerCase())));
-  return `<div class="honours">${panel("奖金分配",`<div class="prizes"><div class="place-line head"><span>名次</span><span>参赛队伍</span><span>每队奖金 · USD</span></div>
-    ${[...groups].map(([rank,list])=>`<div class="place-line"><b>${rank==="1"?"冠军":rank==="2"?"亚军":rank.replace("-","–")}</b><div>${list.map(r=>teamLink(r.team)).join("")}</div><strong>${money(list[0].usd)}</strong></div>`).join("")}</div>`)}
+  const mvpVods=final.vod?mediaLink(final.vod.url,"决赛回放"):final.games.filter(g=>g.vod).map(g=>mediaLink(g.vod.url,`G${g.number}`)).join(" · ");
+  return `<div class="honours">${prizePanel}
     <section class="panel mvp-panel"><div class="panel-heading"><h2><span class="section-mark"></span>决赛 MVP</h2>${icon("rank")}</div>
     <a href="/players/${mvp.id}" class="mvp-card">${mvp.photo?`<img alt="${escapeHtml(mvp.name)}" src="${escapeHtml(mvp.photo)}">`:""}<div><small>FINALS MVP</small><strong>${escapeHtml(mvp.name)}</strong>${team?`<span>${emblem(team)} ${escapeHtml(teams[team].name)}</span>`:""}</div></a>
-    <a class="mvp-action" href="/matches/${final.id}">决赛数据 ${icon("arrow")}</a>${final.vod?mediaLink(final.vod.url,"决赛回放"):final.games.filter(g=>g.vod).map(g=>mediaLink(g.vod.url,"第 "+g.number+" 局回放")).join("　")}</section></div>`;
+    <a class="mvp-action" href="/matches/${final.id}">决赛数据 ${icon("arrow")}</a><div class="mvp-vods">${mvpVods}</div></section></div>`;
 }
 function winnerOf(m){
   if(!m.score||m.score[0]===m.score[1])return null;
@@ -51,16 +54,64 @@ function duel(match) {
   const winner=winnerOf(match);
   return `<a class="duel" href="/matches/${match.id}" title="${dateParts(match.start).monthDay} · Bo${match.best_of} · 查看比赛">${match.teams.map((t,i)=>`<span data-team="${t}" class="duel-line ${winner===t?"won":""}">${emblem(t)}<strong>${escapeHtml(teams[t].short)}</strong><b>${match.score?.[i]??"–"}</b></span>`).join("")}</a>`;
 }
-function playoffs(matches){
+function playoffs(matches,event){
   const ko=matches.filter(m=>m.stage==="knockout");
-  if(ko.length!==7)return "";
-  const final=ko.at(-1),semi=ko.slice(4,6);
-  // Match the last eight by their winners, not by broadcast date.
-  const quarters=semi.flatMap(m=>ko.slice(0,4).filter(q=>m.teams.includes(winnerOf(q))));
-  return panel("淘汰赛",`<div class="playoffs path-board">${[quarters,semi,[final]].map((round,i)=>`<div class="play-column">
-    <div class="round-heading">${["八强","半决赛","决赛"][i]}<small>BO5</small></div>
-    <div class="pair-stack">${round.map(m=>`<div class="branch"><div><small>${dateParts(m.start).monthDay}　${dateParts(m.start).time}</small>${duel(m)}</div></div>`).join("")}</div></div>`).join("")}
-    <div class="champion"><div class="round-heading">冠军</div><div class="champion-slot"><div class="champion-card"><img class="champ-cup" src="/rftv-preview/assets/trophies/worlds-tiffany.png" alt="" width="28" height="34" decoding="sync">${teamLink(winnerOf(final))}</div></div></div></div>`);
+  if(ko.length===7){
+    const final=ko.at(-1),semi=ko.slice(4,6);
+    // Match the last eight by their winners, not by broadcast date.
+    const quarters=semi.flatMap(m=>ko.slice(0,4).filter(q=>m.teams.includes(winnerOf(q))));
+    return panel("淘汰赛",`<div class="playoffs path-board">${[quarters,semi,[final]].map((round,i)=>`<div class="play-column">
+      <div class="round-heading">${["八强","半决赛","决赛"][i]}<small>BO5</small></div>
+      <div class="pair-stack">${round.map(m=>`<div class="branch"><div><small>${dateParts(m.start).monthDay}　${dateParts(m.start).time}</small>${duel(m)}</div></div>`).join("")}</div></div>`).join("")}
+      <div class="champion"><div class="round-heading">冠军</div><div class="champion-slot"><div class="champion-card"><img class="champ-cup" src="/rftv-preview/assets/trophies/worlds-tiffany.png" alt="" width="28" height="34" decoding="sync">${teamLink(winnerOf(final))}</div></div></div></div>`);
+  }
+  // Double-elimination bracket (e.g. MSI 2026: Upper Bracket + Lower Bracket + Grand Finals)
+  const ub1=ko.filter(m=>m.round==="胜者组第 1 轮");
+  const ub2=ko.filter(m=>m.round==="胜者组半决赛");
+  const ubf=ko.filter(m=>m.round==="胜者组决赛");
+  const lb1=ko.filter(m=>m.round==="败者组第 1 轮");
+  const lb2=ko.filter(m=>m.round==="败者组第 2 轮");
+  const lb3=ko.filter(m=>m.round==="败者组半决赛");
+  const lbf=ko.filter(m=>m.round==="败者组决赛");
+  const gf=ko.filter(m=>m.round==="总决赛"||m.round==="决赛");
+  if(ub1.length&&gf.length){
+    const final=gf.at(-1);
+    const cup=event?.id?.startsWith("msi")?"/rftv-preview/assets/trophies/msi.png":"/rftv-preview/assets/trophies/worlds-tiffany.png";
+    const col=(title,list)=>`<div class="play-column"><div class="round-heading">${title}<small>BO5</small></div><div class="pair-stack">${list.map(m=>`<div class="branch"><div><small>${dateParts(m.start).monthDay}　${dateParts(m.start).time}</small>${duel(m)}</div></div>`).join("")}</div></div>`;
+    const ubHtml=`<div class="de-subhead"><span>胜者组与总决赛</span><small>悬停队标追踪整届赛事晋级路径</small></div>
+      <div class="playoffs de-upper path-board">${col("胜者组首轮",ub1)}${col("胜者组半决赛",ub2)}${col("胜者组决赛",ubf)}${col("总决赛",gf)}
+      <div class="champion"><div class="round-heading">冠军</div><div class="champion-slot"><div class="champion-card"><img class="champ-cup" src="${cup}" alt="" width="28" height="34" decoding="sync">${teamLink(winnerOf(final))}</div></div></div></div>`;
+    const lbCols=[["败者组首轮",lb1],["败者组次轮",lb2],["败者组半决赛",lb3],["败者组决赛",lbf]].filter(([,l])=>l.length);
+    const lbHtml=lbCols.length?`<div class="de-subhead"><span>败者组</span><small>单败淘汰 · 胜者晋级总决赛</small></div>
+      <div class="playoffs de-lower path-board">${lbCols.map(([t,l])=>col(t,l)).join("")}</div>`:"";
+    return panel("胜败分组淘汰赛",`<div class="de-wrap path-board">${ubHtml}${lbHtml}</div>`);
+  }
+  return "";
+}
+function playInBoard(matches){
+  const pi=matches.filter(m=>m.stage==="playin");
+  if(pi.length<2)return "";
+  const groups=[];
+  for(const m of pi){
+    const g=groups.find(x=>x.title===m.round);
+    if(g)g.list.push(m); else groups.push({title:m.round||"入围赛",list:[m]});
+  }
+  return panel(`入围赛 · ${pi.length} 场 BO${pi[0].best_of}`,`<div class="pi-grid path-board">${groups.map(g=>`<div class="pi-col"><div class="round-heading">${escapeHtml(g.title.replace("入围赛 · ",""))}<small>BO${g.list[0].best_of}</small></div><div class="pair-stack">${g.list.map(m=>`<div class="branch"><div><small>${dateParts(m.start).monthDay}　${dateParts(m.start).time}</small>${duel(m)}</div></div>`).join("")}</div></div>`).join("")}</div>`);
+}
+function eventVodHighlights(matches){
+  const featured=sortMatches(matches.filter(m=>m.status==="finished"&&(m.games||[]).some(g=>g.vod)),true)
+    .sort((a,b)=>(b.round==="总决赛"?2:b.round?.includes("决赛")?1:0)-(a.round==="总决赛"?2:a.round?.includes("决赛")?1:0)||(b.games?.length||0)-(a.games?.length||0))
+    .slice(0,4);
+  if(!featured.length)return "";
+  return panel("焦点录像 · 完整回放",`<div class="msi-vod-grid">${featured.map(m=>{
+    const [a,b]=m.teams;
+    const gLinks=(m.games||[]).filter(g=>g.vod).map(g=>mediaLink(g.vod.url,`G${g.number}`)).join(" · ");
+    return `<div class="msi-vod-card">
+      <div class="mvc-top"><span class="sq-tag">${escapeHtml(m.round||stages[m.stage])}</span><small>${dateParts(m.start).monthDay}</small></div>
+      <a class="mvc-match" href="/matches/${encodeURIComponent(m.id)}">${emblem(a)}<strong>${escapeHtml(teams[a].short)}</strong><b>${m.score?m.score.join(" : "):"vs"}</b><strong>${escapeHtml(teams[b].short)}</strong>${emblem(b)}</a>
+      <div class="mvc-links">${gLinks}</div>
+    </div>`;
+  }).join("")}</div>`);
 }
 function actualRounds(matches) {
   const swiss=matches.filter(m=>m.stage==="swiss");
@@ -263,29 +314,34 @@ function eventPage(id){
   const sim=query.get("sim")==="1";
   const tab=query.has("stage")?"results":query.get("tab")||"overview";
   const worlds=id==="worlds-2026"&&detail;
-  const tabs={overview:"总览",results:"赛果",stats:"数据",gallery:"图集"};
+  const fullModel=Boolean(detail&&all.some(m=>m.status==="finished"));
+  const tabs=worlds?{overview:"总览",results:"赛果",stats:"数据",gallery:"图集"}:{overview:"总览",results:"赛果",stats:"数据"};
   document.title=event.name+" · "+(tabs[tab]||"总览")+" · 峡谷赛程";
   let content;
   if(tab==="results")content=eventResults(event,query,all);
   else if(tab==="stats")content=(typeof RFTVAnalytics!=="undefined"&&RFTVAnalytics.ensure(id).totalGames>0)?RFTVAnalytics.renderWorldsEventStats("all","bpRate","desc","rix",id):eventStats(all);
   else if(tab==="gallery")content=worlds?photos():panel("图集",emptyState("暂无公开图集"));
-  else if(worlds){
+  else if(fullModel){
     const honorsPanel=typeof RFTVAnalytics!=="undefined"?RFTVAnalytics.renderEventHonorsPanel(id):"";
-    const ecoTeaser=typeof RFTVAnalytics!=="undefined"?RFTVAnalytics.renderWorldsOverviewTeaser():"";
-    content=awardBoard(detail,all)+honorsPanel+playoffs(all)+swissPanel(all,sim)+ecoTeaser+highlights()+photos()+participants(detail.placements.map(r=>r.team));
+    const ecoTeaser=typeof RFTVAnalytics!=="undefined"?RFTVAnalytics.renderWorldsOverviewTeaser(id):"";
+    const bracketHtml=playoffs(all,event);
+    const stageOneHtml=worlds?swissPanel(all,sim):playInBoard(all);
+    const mediaHtml=worlds?(highlights()+photos()):eventVodHighlights(all);
+    content=awardBoard(detail,all)+honorsPanel+bracketHtml+stageOneHtml+ecoTeaser+mediaHtml+participants(detail.placements.map(r=>r.team));
   }else if(all.some(m=>m.status==="finished")){
     const finished=sortMatches(all.filter(m=>m.status==="finished"),true);
     const honorsPanel=typeof RFTVAnalytics!=="undefined"?RFTVAnalytics.renderEventHonorsPanel(id):"";
-    const champRow=detail?.placements?.length?panel("最终冠亚军",`<div class="msi-podium">${detail.placements.map(pl=>`<div class="msi-podium-item rank-${escapeHtml(pl.rank)}"><b>${pl.rank==="1"?"🏆 冠军":"🥈 亚军"}</b>${teamLink(pl.team)}</div>`).join("")}<a class="an-act-btn primary" href="/events/${escapeHtml(id)}?tab=stats">查看完整 RIX 数据大盘 →</a></div>`):"";
-    content=champRow+honorsPanel+panel(`全部赛果 · ${finished.length} 场系列赛`,groupedMatches(finished,"round"))+participants([...new Set(all.flatMap(m=>m.teams))]);
+    const ecoTeaser=typeof RFTVAnalytics!=="undefined"?RFTVAnalytics.renderWorldsOverviewTeaser(id):"";
+    content=honorsPanel+ecoTeaser+panel(`全部赛果 · ${finished.length} 场系列赛`,groupedMatches(finished,"round"))+participants([...new Set(all.flatMap(m=>m.teams))]);
   }else{
     const upcoming=all.filter(m=>m.status!=="finished");
     content=panel("赛事安排",upcoming.length?groupedMatches(upcoming):emptyState("对阵待公布",event.note))+
       participants([...new Set(all.flatMap(m=>m.teams))]);
   }
+  const heroTitle=worlds?"2026 全球总决赛 <i>S16</i>":id==="msi-2026"?"2026 季中冠军赛 <i>MSI</i>":escapeHtml(event.name);
   main.innerHTML=`<div class="back-row"><a class="back-link" href="/events">返回赛事列表</a><span class="breadcrumbs">赛事 / ${escapeHtml(event.short)}</span></div>
-    <div class="event-stack"><section class="panel"><div class="tournament ${worlds?"worlds":""}"><div><small>${escapeHtml(event.category)}　/　${eventStates[event.status]}</small>
-    <h1>${worlds?"2026 全球总决赛 <i>S16</i>":escapeHtml(event.name)}</h1><span>${escapeHtml(event.location||"北京时间")}</span></div>${eventFacts(event,all)}</div>
+    <div class="event-stack"><section class="panel"><div class="tournament ${fullModel?"worlds":""}"><div><small>${escapeHtml(event.category)}　/　${eventStates[event.status]}</small>
+    <h1>${heroTitle}</h1><span>${escapeHtml(event.location||"北京时间")}</span></div>${eventFacts(event,all)}</div>
     <nav class="event-tabs" aria-label="赛事栏目">${Object.entries(tabs).map(([key,label])=>`<a href="/events/${event.id}${key==="overview"?"":"?tab="+key}" aria-current="${tab===key}">${label}</a>`).join("")}</nav></section>
     ${content}</div>`;
 }

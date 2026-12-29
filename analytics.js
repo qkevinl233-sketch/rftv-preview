@@ -69,9 +69,9 @@ const RFTVAnalytics = (() => {
   }
 
   function playerPhoto(pid) {
-    return catalog?.player_details?.[pid]?.photo
+    return playerImages[pid] || catalog?.player_details?.[pid]?.photo
       || (typeof directoryData !== "undefined" ? directoryData?.details?.[pid]?.photo : "")
-      || `/rftv-preview/assets/players/${encodeURIComponent(pid)}.jpg`;
+      || "/rftv-preview/assets/player-placeholder.svg";
   }
 
   function ensure(eventId = "worlds-2026") {
@@ -1003,7 +1003,7 @@ const RFTVAnalytics = (() => {
     const starters = roleOrder.map(r => rosterList.find(x => x.role === r)).filter(Boolean);
 
     const starterCards = starters.map(pl => {
-      const photo = pDetails[pl.pid]?.photo || "/rftv-preview/assets/player-placeholder.svg";
+      const photo = playerPhoto(pl.pid);
       const topChamp = Object.entries(pl.champs).sort((a, b) => b[1] - a[1])[0]?.[0];
       const pStats = data.players.get(pl.pid);
       const href = String(pl.pid).startsWith("name:") ? "" : ` href="/players/${encodeURIComponent(pl.pid)}"`;
@@ -1265,17 +1265,17 @@ const RFTVAnalytics = (() => {
     return `<div id="worlds-stats-root" class="an-event-stack">${macro}${champPanel}${leaderPanel}${teamPanel}</div>`;
   }
 
-  function renderWorldsOverviewTeaser() {
-    const data = ensure("worlds-2026");
+  function renderWorldsOverviewTeaser(eventId = "worlds-2026") {
+    const data = ensure(eventId);
     if (!data.totalGames) return "";
     const top6 = [...data.champs.values()]
       .map(c => ({ ...c, bp: ((c.pick + c.ban) * 100) / data.totalGames, wr: c.pick ? (c.wins * 100) / c.pick : 0 }))
       .sort((a, b) => b.bp - a.bp)
       .slice(0, 6);
     return `<section class="panel an-panel">
-      <div class="panel-heading"><h2><span class="section-mark"></span>版本英雄生态快览 · ${data.totalGames} 局</h2><a href="/events/worlds-2026?tab=stats">查看完整生态与 RIX 榜单 →</a></div>
+      <div class="panel-heading"><h2><span class="section-mark"></span>版本英雄生态快览 · ${data.totalGames} 局</h2><a href="/events/${encodeURIComponent(eventId)}?tab=stats">查看完整生态与 RIX 榜单 →</a></div>
       <div class="eco-teaser-grid">
-        ${top6.map(c => `<a class="eco-t-card" href="/champions/${encodeURIComponent(c.id)}?event=worlds-2026">
+        ${top6.map(c => `<a class="eco-t-card" href="/champions/${encodeURIComponent(c.id)}?event=${encodeURIComponent(eventId)}">
           ${heroIcon(c.id)}
           <div class="eco-t-info">
             <strong>${escapeHtml(catalog.champions[c.id]?.name || c.id)}</strong>
