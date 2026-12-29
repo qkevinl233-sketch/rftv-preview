@@ -3,7 +3,7 @@ const Scout=(()=>{
  const h=value=>escapeHtml(value), enc=encodeURIComponent;
  const link=(url,label)=>`<a href="${h(url)}">${h(label)}</a>`;
  const row=(...parts)=>`<div class="sc-row">${parts.filter(Boolean).join("")}</div>`;
- const bar=body=>body&&main.insertAdjacentHTML("afterbegin",`<nav class="sc-bar" aria-label="关联资料">${body}</nav>`);
+ const bar=()=>{};
  const add=(title,body)=>main.insertAdjacentHTML("beforeend",`<div class="sc-section">${panel(title,body)}</div>`);
  const club=id=>link("/teams/"+enc(id),teams[id].short);
  const person=id=>link("/players/"+enc(id),directoryData.players[id].id);
@@ -18,20 +18,18 @@ const Scout=(()=>{
     line.filter(p=>pid(p)===id).map(p=>({m,g,team,p})))));
  }
  function mount(path){
-  if(main.querySelector(".loading,.error-panel,.sc-bar"))return;
+  if(main.querySelector(".loading,.error-panel,.sc-section"))return;
   const [,type,id]=path.split("/"),q=new URLSearchParams(location.search);
   if(path==="/events"){
    if(q.has("archive"))return archive(q);
   }
   if(type==="events"&&id&&events[id]){
    const ids=uniq(eventMatches(id).flatMap(m=>m.teams));
-   bar(eventLinks(id));
    if(ids.length)add("参赛队伍 · 已排期",row(...ids.map(club)));
   }
   if(type==="matches"&&id){
    const m=fixtures().find(m=>m.id===id);
    if(!m)return;
-   bar(row(...m.teams.map(club),eventLinks(m.event_id)));
    if(["scheduled","tbd","postponed"].includes(m.status))preview(m);
    const rosters=m.teams.map(t=>{
     const players=new Map((m.games||[]).flatMap(g=>g.lineups?.[t]||[]).map(p=>[p.player,p]));
@@ -41,19 +39,11 @@ const Scout=(()=>{
    }).join("");
    if(rosters)add("参赛选手",rosters);
   }
-  if(type==="teams"&&id&&teams[id]){
-   const ids=uniq(fixtures().filter(m=>m.teams.includes(id)).map(m=>m.event_id));
-   if(ids.length)bar(row(...ids.map(eventLinks)));
-  }
   if(path==="/players"){
    if(q.has("compare"))return compare(q);
   }
   if(type==="players"&&id&&Object.hasOwn(directoryData.players,id)){
    timeline(id);
-   const games=appearances(id).filter(x=>x.p.kda);
-   const links=new Map(games.map(({m,team})=>[m.event_id+"/"+team,row(club(team),eventLinks(m.event_id))]));
-   const items=[...links.values(),games.length>0&&link("/compare?a="+enc(id),"1v1 对比")].filter(Boolean);
-   if(items.length)bar(row(...items));
   }
  }
  const pair=(a,label,b)=>`<div class="sc-pair"><b>${a}</b><span>${h(label)}</span><b>${b}</b></div>`;
@@ -122,7 +112,9 @@ const Scout=(()=>{
    (meet.length?duel("交锋胜场",id=>meet.filter(x=>winnerOf(x)===id).length)+row(...meet.slice(0,5).map(matchLink)):row("暂无收录的直接交锋"))+
    row("对位参考 · 赛事名单或现役阵容，非确认首发。战绩仅取开赛前已收录的比赛。")+
    Object.entries(rolesCN).map(([r,label],i)=>duel(label,id=>lineup(id,r,i))).join("");
-  main.querySelector(".sc-bar").insertAdjacentHTML("afterend",`<div class="sc-section" id="sc-preview">${panel("赛前前瞻",body)}</div>`);
+  const anchor=main.querySelector(".back-row");
+  if(anchor)anchor.insertAdjacentHTML("afterend",`<div class="sc-section" id="sc-preview">${panel("赛前前瞻",body)}</div>`);
+  else main.insertAdjacentHTML("afterbegin",`<div class="sc-section" id="sc-preview">${panel("赛前前瞻",body)}</div>`);
   if(!directoryData&&m.teams.some(t=>activeSquads[t])){
    const el=main.querySelector("#sc-preview");
    loadPlayers().then(()=>{if(el.isConnected){el.remove();preview(m)}}).catch(()=>{directoryRequest=null});
@@ -145,10 +137,9 @@ const Scout=(()=>{
    data.map(([year,v])=>`<details><summary>${year}　<meter min="0" max="${peak}" value="${v.size}" aria-label="参赛事项"></meter>　${v.size} 项 · ${h(uniq([...v.values()]).join(" / "))}</summary>${[...v].map(([ev,t])=>row(editionLink(ev),h(t))).join("")}</details>`).join(""));
  }
  function archive(q){
-  main.innerHTML=pageHeading("历届赛事与转会","按历史参赛名单整理，档案可能只包含部分选手。","ARCHIVE");
-  bar(row(link("/events","当前赛事"),archiveLink(),link("/events?archive=1#sc-changes","阵容变动")));
+  main.innerHTML=`<div class="back-row"><a class="back-link" href="/events">返回赛事列表</a><span class="breadcrumbs">赛事 / 历届赛事与转会</span></div>`+pageHeading("历届赛事与转会","按历史参赛名单整理，档案可能只包含部分选手。","ARCHIVE");
   if(!directoryData){
-   const el=main.querySelector(".sc-bar");
+   const el=main.querySelector(".page-heading");
    loadPlayers().then(()=>{if(el.isConnected){archive(q);if(location.hash==="#sc-changes")main.querySelector("#sc-changes").scrollIntoView()}}).catch(()=>{directoryRequest=null;if(el.isConnected)add("选手库加载失败",row(archiveLink()))});
    return;
   }
