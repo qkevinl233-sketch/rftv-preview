@@ -60,41 +60,122 @@ const legendRosters={
 function legendCover(){
  return `<div class="legend-cover" aria-hidden="true"><div class="legend-sun"></div><div class="legend-cup"><svg viewBox="0 0 170 172" fill="none" stroke="currentColor" stroke-width="5"><path d="M39 24H8l10 41 32 19M131 24h31l-10 41-32 19M35 10h100l-15 75-35 34-35-34zM85 118v27m-29 9h58M43 164h84"/><path fill="currentColor" stroke="none" d="m85 25 8 19 21 1-16 14 6 21-19-12-19 12 6-21-16-14 21-1z"/></svg></div><div class="legend-word">LEGEND<br>CUP <em>S4</em></div></div>`;
 }
+function legendGameRows(records){
+ return records.map(r=>{
+  const [a,b]=r.teams.map(id=>teams[id]);
+  const state=displayStatus(r),status=statuses[state];
+  const time=dateParts(r.start);
+  const original=["awaiting","postponed","cancelled"].includes(state);
+  const when=(original?"原定 ":"")+time.monthDay+" "+time.time;
+  const score=r.score?r.score.join(" : "):"VS";
+  const label=[r.round,time.date,original?"原定":"",time.time,a.short,score,b.short,status,"比赛详情"].filter(Boolean).join(" ");
+  return `<div class="media-deck"><div class="lg-match" data-state="${state}">
+   <small>${escapeHtml(when)}</small>${legendTeamLink(a.localId)}
+   <a class="lg-detail" href="/matches/${encodeURIComponent(r.id)}" aria-label="${escapeHtml(label)}"><b>${score}</b></a>
+   ${legendTeamLink(b.localId)}
+   <div class="lg-action"><small>${status}</small>${r.bvid?mediaLink('https://www.bilibili.com/video/'+r.bvid+'/','回放'):""}</div>
+  </div></div>`;
+ }).join("");
+}
+function legendSchedule(games,q){
+ const team=lgc.standings.find(t=>t.id===q.get("team"))?.id||"";
+ const pool=team?games.filter(m=>m.teams.includes(lgc.event_id+"-"+team)):games;
+ const now=Date.now();
+ const states=[...new Set(games.map(m=>displayStatus(m,now)))];
+ const status=states.includes(q.get("status"))?q.get("status"):"";
+ const filtered=key=>key?pool.filter(m=>displayStatus(m,now)===key):pool;
+ const rows=filtered(status);
+ const path="/events/lgc-s4?tab=matches";
+ const invalid=(q.get("team")&&!team)||(q.get("status")&&!status);
+ const filters=`<form class="lg-filters panel" data-filters>
+   <label>组队<select id="lg-team" name="team">${option("","全部组队",team)}${lgc.standings.map(t=>option(t.id,t.short+" · "+t.captain,team)).join("")}</select></label>
+   <label>状态<select id="lg-state" name="status">${["",...states].map(k=>option(k,(statuses[k]||"全部正赛")+" · "+filtered(k).length+" 场",status)).join("")}</select></label>
+   <a href="${path}">重置</a>
+   ${invalid?'<small role="status">已忽略不适用的筛选条件</small>':""}</form>`;
+ const groups=[...new Set(rows.map(m=>m.round))].map(round=>{
+   const items=rows.filter(m=>m.round===round);
+   const formats=[...new Set(items.map(m=>m.best_of).filter(Boolean))].map(n=>"BO"+n);
+   return panel([escapeHtml(round),...formats,items.length+" 场"].join(" · "),legendGameRows(items));
+ });
+ return filters+(groups.join("")||emptyState("暂无符合条件的正赛","可切换组队或比赛状态。",path,"全部正赛"));
+}
+function legendBack(){
+ const from=history.state?.from?.url||"";
+ const label=from.startsWith("/events/lgc-s4?")&&new URL(from,location.origin).searchParams.get("tab")==="compare"?"对阵分析":
+   /^\/events\/lgc-s4\/?(?:[?#]|$)/.test(from)?"老头杯 S4":
+   /^\/results\/?(?:[?#]|$)/.test(from)?"赛果":/^\/matches\/?(?:[?#]|$)/.test(from)?"赛程":
+   from.startsWith("/teams/lgc-s4-")?"组队":from.startsWith("/matches/lgc-s4-")?"比赛":"";
+ return label?`<a class="back-link" data-return href="${escapeHtml(from)}">返回${label}</a>`:'<a class="back-link" href="/events/lgc-s4">返回老头杯 S4</a>';
+}
+function legendCompareUrl(a,b){
+ return routeUrl("/events/lgc-s4",{tab:"compare",a,b});
+}
+function legendCompare(q,games){
+ const choices=lgc.standings;
+ const find=id=>choices.find(t=>t.id===id);
+ const a=find(q.get("a"))||find("op");
+ const b=[find(q.get("b")),find("7h"),find("op")].find(t=>t&&t!==a);
+ const invalid=(q.has("a")&&q.get("a")!==a.id)||(q.has("b")&&q.get("b")!==b.id);
+ const select=(side,current,other)=>`<label>队伍 ${side?"B":"A"}<select data-compare="${side}">
+   ${choices.map(t=>`<option value="${escapeHtml(t.id)}" ${t===current?"selected":""} ${t===other?"disabled":""}>${escapeHtml(t.short+" · "+t.captain)}</option>`).join("")}
+ </select></label>`;
+ const controls=`<div class="lg-pair">${select(0,a,b)}<button type="button" data-lg-swap aria-label="交换两队">交换</button>${select(1,b,a)}</div>
+   ${invalid?'<p class="club-note" role="status">队伍无效或重复，已切换为可比较的组合。</p>':""}`;
+ const pair=lgc.matchup_matrix[[a.id,b.id].sort().join("_vs_")];
+ if(!pair)return panel("对阵分析",controls+emptyState("暂未收录这组预测"));
+ const pct=pair.win_prob[pair.teams.indexOf(a.id)];
+ const other=pair.win_prob[pair.teams.indexOf(b.id)];
+ const summary=t=>`<section>${legendTeamLink(t.id)}<strong>${t.official[0]} 胜 ${t.official[1]} 负</strong>
+   <small>正赛 ${t.official[0]+t.official[1]} 场 · 小局 ${t.games.join(" : ")}</small></section>`;
+ const key=t=>lgc.event_id+"-"+t.id;
+ const meetings=games.filter(m=>m.status==="finished"&&m.score&&m.teams.includes(key(a))&&m.teams.includes(key(b))).reverse();
+ const history=meetings.map(m=>{
+   const score=[a,b].map(t=>m.score[m.teams.indexOf(key(t))]).join(" : ");
+   return `<a href="/matches/${encodeURIComponent(m.id)}"><span>${escapeHtml(m.date)} · ${escapeHtml(m.round)}</span><b>${escapeHtml(a.short)} ${score} ${escapeHtml(b.short)}</b></a>`;
+ }).join("");
+ return panel("对阵分析",controls+`
+   <div class="lg-model" role="status" aria-atomic="true">
+    <div><b>${escapeHtml(a.short)} ${pct}%</b><small>模型预测</small><b>${other}% ${escapeHtml(b.short)}</b></div>
+    <div class="lg-bar" aria-hidden="true"><span style="width:${Number(pct)}%"></span></div>
+   </div>
+   <div class="lg-samples">${summary(a)}${summary(b)}</div>
+   <div class="lg-history"><h3>本届正赛交手</h3>${history||'<p>暂无已收录的正赛交手</p>'}</div>
+   <p class="club-note">${escapeHtml(lgc.model.name)} · 截至 ${escapeHtml(lgc.updated_at)}，模型样本含 ${lgc.summary.official_matches} 场正赛、${lgc.summary.scrim_matches} 场训练赛。综合 Elo、交手和近期表现估算。样本有限，已结束的比赛也会计入模型。</p>`);
+}
+function bindLegendCompare(){
+ const selects=[...main.querySelectorAll("[data-compare]")];
+ function change(a,b,focus){
+  navigate(legendCompareUrl(a,b),{replace:true,keepScroll:true});
+  main.querySelector(focus)?.focus({preventScroll:true});
+ }
+ selects.forEach((el,i)=>el.onchange=()=>change(selects[0].value,selects[1].value,`[data-compare="${i}"]`));
+ main.querySelector("[data-lg-swap]").onclick=()=>change(selects[1].value,selects[0].value,"[data-lg-swap]");
+}
 function legendsPage(){
  document.title='老头杯 · 2026 传奇杯 S4 | RFTV';
- const q=new URLSearchParams(location.search),tab=q.get('tab')||'overview';
+ const q=new URLSearchParams(location.search);
  const nav={overview:'总览',matches:'赛程与赛果',scrims:'训练赛',compare:'对阵分析',videos:'录像'};
- const intro=`<div class="back-row"><a class="back-link" href="/events">返回赛事</a><small>北京时间 · 资料更新于 ${escapeHtml(lgc.updated_at)}</small></div><section class="panel"><div class="lg-banner">${legendCover()}<div><small>虎牙传奇杯 · 第四届</small><h1>老头杯 S4</h1><span>2026.12.24 — 2027.01.17</span></div></div>
+ const tab=Object.hasOwn(nav,q.get("tab"))?q.get("tab"):"overview";
+ if(tab==="compare")document.title="对阵分析 · "+document.title;
+ const intro=`<div class="back-row"><a class="back-link" href="${escapeHtml(history.state?.eventList||'/events')}">返回赛事</a><small>北京时间 · 资料更新于 ${escapeHtml(lgc.updated_at)}</small></div><section class="panel"><div class="lg-banner">${legendCover()}<div><small>虎牙传奇杯 · 第四届</small><h1>老头杯 S4</h1><span>2026.12.24 — 2027.01.17</span></div></div>
  <nav class="event-tabs" aria-label="老头杯栏目">${Object.entries(nav).map(([k,v])=>`<a href="/events/lgc-s4?tab=${k}" aria-current="${k===tab}">${v}</a>`).join('')}</nav></section>`;
  const standings=lgc.standings;
- const gameRows=records=>records.map(r=>`<div class="media-deck"><div class="lg-match"><small>${escapeHtml(r.date.slice(5))}　${escapeHtml(r.time||'')}</small>${legendTeamLink(teams[r.teams[0]].localId)}<a href="/matches/${r.id}" aria-label="比赛详情"><b>${r.score?r.score.join(' : '):'VS'}</b></a>${legendTeamLink(teams[r.teams[1]].localId)}${r.bvid?mediaLink('https://www.bilibili.com/video/'+r.bvid+'/','回放'):`<small>${r.score?'已结束':'待开赛'}</small>`}</div></div>`).join('');
  const table=`<div class="stat-scroll"><table class="club-table"><thead><tr><th>战队</th><th>队长</th><th>正赛胜负</th><th>小局</th><th>胜率</th></tr></thead><tbody>${standings.map(t=>`<tr><td>${legendTeamLink(t.id)}</td><td>${escapeHtml(t.captain)}</td><td>${t.official.join(' – ')}</td><td>${lgc.records.filter(r=>r.type==='official'&&r.teams.includes(t.id)).reduce((s,r)=>s.map((v,i)=>v+r.score[(i+r.teams.indexOf(t.id))%2]),[0,0]).join(' – ')}</td><td>${t.official_winrate==null?'—':t.official_winrate+'%'}</td></tr>`).join('')}</tbody></table></div>`;
  const games=eventMatches(lgc.event_id);
  let content;
  if(tab==='scrims'){
   content=legendScrims();
  }else if(tab==='videos'){
-  content=panel('赛事录像 · 社区录播',gameRows(games.filter(r=>r.bvid).reverse())+`<div class="media-deck"><div class="vod-card">${mediaLink('https://www.bilibili.com/video/BV1L7UxzqEw9/','选人大会 · 组队回顾')}</div></div>`);
+  content=panel('赛事录像 · 社区录播',legendGameRows(games.filter(r=>r.bvid).reverse())+`<div class="media-deck"><div class="vod-card">${mediaLink('https://www.bilibili.com/video/BV1L7UxzqEw9/','选人大会 · 组队回顾')}</div></div>`);
  }else if(tab==='matches'){
-  content=[...new Set(games.map(r=>r.round))].map(stage=>panel(escapeHtml(stage)+' · BO'+games.find(r=>r.round===stage).best_of,gameRows(games.filter(r=>r.round===stage)))).join('');
+  content=legendSchedule(games,q);
  }else if(tab==='compare'){
-  const select=(label,side,id)=>`<label>${label}<select data-compare="${side}">${standings.map(t=>option(t.id,t.short+' · '+t.captain,id)).join('')}</select></label>`;
-  content=panel('对阵分析',`<div class="lg-pair">${select('队伍 A',0,'op')}${select('队伍 B',1,'7h')}</div><div class="lg-model" aria-live="polite"></div><p class="club-note">基于 ${lgc.summary.official_matches} 场正赛和 ${lgc.summary.scrim_matches} 场训练赛，结合 Elo、交手记录和近期表现估算。样本较少，预测与实际胜率分开统计。</p>`);
+  content=legendCompare(q,games);
  }else{
-  content=`<div class="lg-grid"><div>${panel('瑞士轮 · 正赛战绩',table,'/events/lgc-s4?tab=compare','对阵分析')}</div><div>${panel('待赛对阵',gameRows(games.filter(r=>!r.score))||emptyState('暂无已确认对阵'))}${panel('近期赛果',gameRows(games.filter(r=>r.score).reverse().slice(0,4)),'/events/lgc-s4?tab=matches','全部')}</div></div>`+panel('赛事安排','<div class="lg-dates"><div><b>12 月 20 日</b>选人大会 · 8 位队长组队</div><div><b>12 月 24 日至 1 月 5 日</b>线上特殊瑞士轮 · 8 进 4</div><div><b>1 月 16 日至 17 日</b>北京线下淘汰赛 · BO5 单败</div></div>')+panel('相关资讯',newsRows(catalog.news.filter(n=>n.id==='legend-cup-s4-2026')));
+  content=`<div class="lg-grid"><div>${panel('瑞士轮 · 正赛战绩',table,'/events/lgc-s4?tab=compare','对阵分析')}</div><div>${panel('未决对阵',legendGameRows(games.filter(r=>!r.score))||emptyState('暂无已确认对阵'))}${panel('近期赛果',legendGameRows(games.filter(r=>r.score).reverse().slice(0,4)),'/events/lgc-s4?tab=matches','全部')}</div></div>`+panel('赛事安排','<div class="lg-dates"><div><b>12 月 20 日</b>选人大会 · 8 位队长组队</div><div><b>12 月 24 日至 1 月 5 日</b>线上特殊瑞士轮 · 8 进 4</div><div><b>1 月 16 日至 17 日</b>北京线下淘汰赛 · BO5 单败</div></div>')+panel('相关资讯',newsRows(catalog.news.filter(n=>n.id==='legend-cup-s4-2026')));
  }
  main.innerHTML=`<div class="event-stack">${intro}${content}</div>`;
- if(tab==='compare'){
-  const sels=[...main.querySelectorAll('[data-compare]')];
-  const refresh=()=>{
-   const [a,b]=sels.map(x=>x.value),pair=lgc.matchup_matrix[[a,b].sort().join('_vs_')];
-   const el=main.querySelector('.lg-model');
-   if(!pair){el.textContent='请选两支不同的战队';return}
-   const pos=pair.teams.indexOf(a),pct=pair.win_prob[pos];
-   el.innerHTML=`<div><b>${a.toUpperCase()}　${pct}%</b><small>模型预测</small><b>${pair.win_prob[1-pos]}%　${b.toUpperCase()}</b></div><div class="lg-bar"><span style="width:${Number(pct)}%"></span></div>历史交手　${pair.h2h[pos]} : ${pair.h2h[1-pos]}`;
-  };
-  sels.forEach(s=>s.onchange=refresh);refresh();
- }
+ if(tab==='compare')bindLegendCompare();
 }
 function registerLegendMatches(data){
  const event_id=lgc.event_id;
@@ -130,7 +211,7 @@ function legendTeamPage(t){
  document.title=t.name+' · 老头杯 S4 | RFTV';
  const all=eventMatches(t.event_id).filter(m=>m.teams.includes(t.id));
  const upcoming=all.filter(m=>!m.score),finished=all.filter(m=>m.score).reverse();
- main.innerHTML=`<div class="event-stack"><a class="back-link" href="/events/lgc-s4">返回老头杯 S4</a>
+ main.innerHTML=`<div class="event-stack">${legendBack()}
  ${pageHeading(t.name,'正赛 '+t.official[0]+' 胜 '+t.official[1]+' 负 · 组队名单仅适用于本届赛事','老头杯 S4')}
  ${legendRoster(t)}
  ${panel('赛程',upcoming.length?groupedMatches(upcoming):emptyState('暂无已确认的后续对阵'),'/matches?event=lgc-s4','本届赛程')}
@@ -143,7 +224,11 @@ function legendMatchPage(id){
  const [a,b]=m.teams.map(key=>teams[key]);
  document.title=a.short+' vs '+b.short+' · 老头杯 S4 | RFTV';
  const video=m.bvid?`<div class="media-deck"><div class="vod-card">${mediaLink('https://www.bilibili.com/video/'+m.bvid+'/','社区录播')}</div></div>`:'';
- main.innerHTML=`<div class="event-stack"><div class="back-row"><a class="back-link" href="/events/lgc-s4">老头杯 S4</a><a href="${m.score?'/results':'/matches'}?event=lgc-s4">本届${m.score?'赛果':'赛程'} →</a></div>
- ${panel(escapeHtml(m.round)+' · BO'+m.best_of,`<div class="lg-score">${teamLink(a.id)}<strong>${m.score?m.score.join(' : '):'VS'}</strong>${teamLink(b.id)}</div><p class="club-note">${dateParts(m.start).long} 北京时间 · ${statuses[m.status]}</p>${video}`)}
+ const back=legendBack();
+ const source=safeUrl(m.source)==="#"?"":mediaLink(m.source,"查看来源 ↗");
+ const original=["awaiting","cancelled","postponed"].includes(displayStatus(m))?"原定 ":"";
+ main.innerHTML=`<div class="event-stack"><div class="back-row">${back}<a href="${m.score?'/results':'/matches'}?event=lgc-s4">本届${m.score?'赛果':'赛程'} →</a></div>
+ ${panel(escapeHtml(m.round)+' · BO'+m.best_of,`<div class="lg-score">${teamLink(a.id)}<strong>${m.score?m.score.join(' : '):'VS'}</strong>${teamLink(b.id)}</div><p class="club-note">${original}${dateParts(m.start).long} 北京时间 · ${statuses[displayStatus(m)]}</p><p class="club-note">资料更新于 ${escapeHtml(lgc.updated_at)}　${source}</p>${video}`)}
+ ${!m.score?`<a class="lg-preview" href="${escapeHtml(legendCompareUrl(a.localId,b.localId))}">查看双方对阵分析 →</a>`:""}
  <h2>组队名单</h2><div class="lg-grid">${legendRoster(a)}${legendRoster(b)}</div></div>`;
 }

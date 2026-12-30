@@ -11,7 +11,7 @@ new MutationObserver(() => {
 const main = document.querySelector("#main");
 const phases = { ban1: "第一轮禁用", pick1: "第一轮选用", ban2: "第二轮禁用", pick2: "第二轮选用" };
 const stages = { regular: "常规赛", playin: "入围赛", swiss: "瑞士轮", knockout: "淘汰赛" };
-const statuses = { scheduled: "待开赛", live: "进行中", finished: "已结束", postponed: "已改期", cancelled: "已取消", tbd: "待公布" };
+const statuses = { scheduled: "待开赛", awaiting: "赛况待更新", live: "进行中", finished: "已结束", postponed: "已改期", cancelled: "已取消", tbd: "待公布" };
 let catalog;
 let teams;
 let events;
@@ -53,7 +53,7 @@ function routeUrl(path, params) {
 }
 
 function dateParts(value) {
-  if (!value) return { date: "日期待公布", time: "待定", monthDay: "待公布", long: "开赛时间待公布" };
+  if (value==null || !Number.isFinite(new Date(value).getTime())) return { date: "日期待公布", time: "待定", monthDay: "待公布", long: "开赛时间待公布" };
   const parts = Object.fromEntries(new Intl.DateTimeFormat("sv-SE", {
     timeZone: "Asia/Shanghai", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23"
   }).formatToParts(new Date(value)).map(item => [item.type, item.value]));
@@ -94,16 +94,25 @@ function eventLink(match) {
   return `/events/${encodeURIComponent(match.event_id)}?stage=${encodeURIComponent(match.stage)}`;
 }
 
+function displayStatus(match, now=Date.now()) {
+  if (match.status !== "scheduled") return match.status;
+  const start = Date.parse(match.start);
+  if (!Number.isFinite(start)) return "tbd";
+  return start <= now ? "awaiting" : "scheduled";
+}
+
 function matchRow(match) {
+  const state = displayStatus(match);
+  const original = ["postponed","cancelled"].includes(state) && Number.isFinite(Date.parse(match.start));
   const time = dateParts(match.start);
   const event = events[match.event_id];
-  let result = `<span class="match-status ${match.status === "live" ? "live" : ""}">${statuses[match.status]}</span>`;
+  let result = `<span class="match-status ${match.status === "live" ? "live" : ""}">${statuses[state]}</span>`;
   if (match.score && ["finished", "live"].includes(match.status)) {
     result = `<span class="match-score">${match.score.map((score, index) => `<span class="${match.score[index] > match.score[1 - index] ? "win" : ""}">${score}</span>`).join(' <span class="muted">:</span> ')}</span>`;
   }
-  return `<article class="match-row ${match.status}" id="match-${escapeHtml(match.id)}">
-    <div class="match-time">${time.time}<small>${match.status === "live" ? "进行中" : time.monthDay}</small></div>
-    <a class="match-teams" href="/matches/${encodeURIComponent(match.id)}" aria-label="${escapeHtml(teams[match.teams[0]].short)} 对阵 ${escapeHtml(teams[match.teams[1]].short)} 比赛详情">
+  return `<article class="match-row ${match.status}" data-state="${state}" id="match-${escapeHtml(match.id)}">
+    <div class="match-time">${original?"原定 ":""}${time.time}<small>${match.status === "live" ? "进行中" : time.monthDay}</small></div>
+    <a class="match-teams" href="/matches/${encodeURIComponent(match.id)}" aria-label="${escapeHtml(teams[match.teams[0]].short)} 对阵 ${escapeHtml(teams[match.teams[1]].short)}，${statuses[state]}，${original?"原定 ":""}${time.long} 比赛详情">
       <span class="match-team"><span class="team-label">${escapeHtml(teams[match.teams[0]].short)}</span>${emblem(match.teams[0])}</span>${match.score && ["live","finished"].includes(match.status) ? result : '<span class="versus">VS</span>'}
       <span class="match-team">${emblem(match.teams[1])}<span class="team-label">${escapeHtml(teams[match.teams[1]].short)}</span></span>
     </a>
@@ -135,20 +144,34 @@ function archiveNote() {
 }
 
 function sortMatches(matches, descending = false) {
-  return [...matches].sort((a, b) => ((a.start ? Date.parse(a.start) : Infinity) - (b.start ? Date.parse(b.start) : Infinity)) * (descending ? -1 : 1));
+  return [...matches].sort((a,b)=>{
+    const x=Date.parse(a.start), y=Date.parse(b.start);
+    if (!Number.isFinite(x)||!Number.isFinite(y)) return Number(!Number.isFinite(x))-Number(!Number.isFinite(y));
+    return (x-y)*(descending?-1:1);
+  });
 }
 
 function option(value, label, selected) {
   return `<option value="${escapeHtml(value)}" ${value === selected ? "selected" : ""}>${escapeHtml(label)}</option>`;
 }
 
-function filters(query, schedule) {
-  const eventOptions = catalog.events.filter(event => !event.demo || query.get("demo") === "1");
-  return `<section class="panel filter-panel"><div class="panel-heading"><h2>筛选比赛</h2></div><form class="form-stack" data-filters>
+function filters(query, schedule, pool) {
+  const values = (key, ids) => [...new Set([...ids, query.get(key)].filter(Boolean))];
+  const eventIds = values("event", pool.map(m => m.event_id));
+  const eventOptions = catalog.events.filter(event => eventIds.includes(event.id) && (!event.demo || query.get("demo") === "1"));
+  const teamName = id => teams[id]?.short || id;
+  const teamIds = values("team", pool.flatMap(m => m.teams)).sort((a,b) => teamName(a).localeCompare(teamName(b)));
+  const formats = values("bo", pool.filter(m => m.best_of).map(m => String(m.best_of))).sort((a,b) => Number(a)-Number(b));
+  const expanded = !!history.state?.filtersOpen;
+  return `<section class="panel filter-panel"><div class="panel-heading"><h2>筛选比赛</h2>
+    <button type="button" data-filter-toggle aria-controls="match-filters" aria-expanded="${expanded}">${expanded ? "收起" : "展开"}筛选</button></div>
+    <form id="match-filters" class="form-stack" data-filters>
     <div class="form-field"><label for="event-filter">赛事</label><select id="event-filter" name="event">${option("", "全部赛事", query.get("event") || "")}${eventOptions.map(event => option(event.id, event.name, query.get("event"))).join("")}</select></div>
+    <div class="form-field"><label for="team-filter">战队</label><select id="team-filter" name="team">${option("", "全部战队", query.get("team") || "")}${teamIds.map(id => option(id, teamName(id), query.get("team"))).join("")}</select></div>
+    <div class="form-field"><label for="bo-filter">赛制</label><select id="bo-filter" name="bo">${option("", "全部赛制", query.get("bo") || "")}${formats.map(n => option(n, "BO" + n, query.get("bo"))).join("")}</select></div>
     <div class="form-field"><label for="stage-filter">比赛阶段</label><select id="stage-filter" name="stage">${option("", "全部阶段", query.get("stage") || "")}${Object.entries(stages).map(([key, name]) => option(key, name, query.get("stage"))).join("")}</select></div>
     <div class="form-field"><label for="date-filter">比赛日期</label><input id="date-filter" name="date" type="date" value="${escapeHtml(query.get("date") || "")}"></div>
-    ${schedule ? `<div class="form-field"><label for="status-filter">状态</label><select id="status-filter" name="status">${option("", "全部状态", query.get("status") || "")}${["scheduled", "live", "postponed", "cancelled", "tbd"].map(status => option(status, statuses[status], query.get("status"))).join("")}</select></div>` : ""}
+    ${schedule ? `<div class="form-field"><label for="status-filter">状态</label><select id="status-filter" name="status">${option("", "全部状态", query.get("status") || "")}${["scheduled", "live", "awaiting", "postponed", "cancelled", "tbd"].map(status => option(status, statuses[status], query.get("status"))).join("")}</select></div>` : ""}
     <button type="button" class="reset-button" data-reset-filters>清除筛选</button>
   </form></section>`;
 }
@@ -158,21 +181,57 @@ function listPage(schedule) {
   const title = schedule ? "赛程" : "赛果";
   document.title = `${title} · 峡谷赛程`;
   const showDemo = query.get("demo") === "1";
-  let matches = catalog.matches.filter(match => (showDemo || !match.demo) && (schedule ? match.status !== "finished" : match.status === "finished"));
-  for (const field of ["event", "stage", "status", "date"]) {
+  const pool = catalog.matches.filter(match => (showDemo || !match.demo) && (schedule ? match.status !== "finished" : match.status === "finished"));
+  const fields = ["event", "stage", "date", "team", "bo"];
+  if (schedule) fields.push("status");
+  const now=Date.now();
+  let matches = pool;
+  for (const field of fields) {
     const value = query.get(field);
     if (!value) continue;
-    matches = matches.filter(match => (field === "date" ? dateParts(match.start).date : field === "event" ? match.event_id : match[field]) === value);
+    if (field === "team") matches = matches.filter(match => match.teams.includes(value));
+    else if (field === "status") matches = matches.filter(match => displayStatus(match,now) === value);
+    else if (field === "bo") matches = matches.filter(match => String(match.best_of) === value);
+    else matches = matches.filter(match => (field === "date" ? dateParts(match.start).date : field === "event" ? match.event_id : match[field]) === value);
   }
   matches = sortMatches(matches, !schedule);
-  const group = schedule && query.get("group") === "event" ? "event" : "date";
+  const group = query.get("group") === "event" ? "event" : "date";
+  function listing(){
+    if (!matches.length) return blank;
+    if (!schedule || query.get("status")) return groupedMatches(matches,group);
+    const buckets=new Map();
+    for(const match of matches){
+      const state=displayStatus(match,now);
+      if(!buckets.has(state))buckets.set(state,[]);
+      buckets.get(state).push(match);
+    }
+    return ["live","scheduled","tbd","awaiting","postponed","cancelled"].map(state=>{
+      const rows=buckets.get(state);
+      if(!rows)return "";
+      const heading=buckets.size>1?`<h3 class="schedule-state">${statuses[state]} · ${rows.length} 场</h3>`:"";
+      return heading+groupedMatches(rows,group);
+    }).join("");
+  }
   const toggle = "";
-  const sort = schedule ? `<div class="segmented" aria-label="赛程分组"><button data-group="event" aria-pressed="${group === "event"}">按赛事</button><button data-group="time" aria-pressed="${group === "date"}">按时间</button></div>` : ``;
+  const sort = `<div class="segmented" aria-label="比赛分组"><button data-group="event" aria-pressed="${group === "event"}">按赛事</button><button data-group="time" aria-pressed="${group === "date"}">按时间</button></div>`;
+  const clearQuery = new URLSearchParams(query);
+  const chips = fields.filter(key => query.get(key)).map(key => {
+    clearQuery.delete(key);
+    const value = query.get(key);
+    const label = ({event: events[value]?.short, team: teams[value]?.short, bo: "BO" + value,
+      stage: stages[value], status: statuses[value]})[key] || value;
+    return `<button type="button" data-remove-filter="${key}" aria-label="移除筛选 ${escapeHtml(label)}">${escapeHtml(label)} ×</button>`;
+  }).join("");
+  const clearUrl = routeUrl(schedule ? "/matches" : "/results", clearQuery);
+  const blank = chips
+    ? emptyState("没有符合条件的比赛", "", clearUrl, "清除筛选")
+    : schedule ? emptyState("暂无已确认赛程", "", "/results", "查看全部赛果") : emptyState("暂无赛果");
   main.innerHTML = `${pageHeading(title, "", schedule ? "SCHEDULE" : "RESULTS")}
     <div class="page-grid listing-layout"><div><div class="toolbar">${sort}${toggle}</div>
-      ${panel(schedule ? "即将进行的比赛" : "已结束的比赛", matches.length ? groupedMatches(matches, group) : emptyState(schedule ? "暂无已确认赛程" : "没有符合条件的比赛", "可调整右侧筛选，或查看其他比赛。", schedule ? "/results" : "/results", "查看全部赛果"))}
-      <p class="active-filter">共 ${matches.length} 场 · 日期按北京时间分组${showDemo ? " · 含演示数据" : ""}</p>
-    </div><aside class="sidebar">${filters(query, schedule)}${spotlight()}</aside></div>`;
+      ${chips ? `<div class="match-chips">${chips}</div>` : ""}
+      ${panel(`${title} · ${matches.length} 场`, listing())}
+      <p class="active-filter">北京时间 UTC+8${showDemo ? " · 含演示数据" : ""}</p>
+    </div><aside class="sidebar">${filters(query, schedule, pool)}${spotlight()}</aside></div>`;
 }
 
 function championAvatar(championId, mini = false) {
@@ -323,7 +382,7 @@ function draftHtml(match, game) {
       ${game.draft_status === "partial" ? '<p class="draft-missing">BP 记录不完整，保留原序号。</p>' : ""}
       ${horizontalDraft(game)}
       <div class="mobile-draft-timeline">${body}</div>
-      <div class="bp-foot-actions"><button class="text-button" data-share>复制本局 BP 链接</button></div>
+      <div class="bp-foot-actions"><button class="text-button" data-share="${game.number}">复制本局 BP 链接</button></div>
     </div>
   </details>`;
 }
@@ -336,7 +395,7 @@ function matchPage(matchId) {
   const statsScope = query.get("stats") || "all";
   const source = history.state?.from;
   const returnUrl = source?.url || eventLink(match);
-  const returnLabel = source ? source.url.startsWith("/results") ? "返回赛果" : source.url.startsWith("/events") ? "返回赛事" : source.url.startsWith("/teams/") ? "返回战队" : source.url.startsWith("/players/") ? "返回选手" : source.url.startsWith("/news/") ? "返回资讯" : source.url.startsWith("/matches/") ? "返回上场比赛" : source.url.startsWith("/matches") ? "返回赛程" : "返回首页" : "查看赛事";
+  const returnLabel = source ? source.url.startsWith("/results") ? "返回赛果" : source.url.startsWith("/events") ? "返回赛事" : source.url.startsWith("/teams/") ? "返回战队" : source.url.startsWith("/players/") ? "返回选手" : source.url.startsWith("/champions/") ? "返回英雄档案" : source.url.startsWith("/news/") ? "返回资讯" : source.url.startsWith("/matches/") ? "返回上场比赛" : source.url.startsWith("/matches") ? "返回赛程" : "返回首页" : "查看赛事";
   document.title = `${match.teams.map(id => teams[id].short).join(" vs ")} · 峡谷赛程`;
   const related = sortMatches(catalog.matches.filter(item => item.event_id === match.event_id && item.stage === match.stage && item.id !== match.id)).slice(0, 6);
   const reg0 = teamRegion(match.teams[0]), reg1 = teamRegion(match.teams[1]);
@@ -349,15 +408,18 @@ function matchPage(matchId) {
 
   // 1. Non-interactive Compact Overview Cards (Left)
   const [t0, t1] = match.teams;
+  const state = displayStatus(match);
+  const noGames = state==="cancelled" ? "比赛已取消" : state==="awaiting" ? "已过原定开赛时间，赛况待更新" :
+    state==="finished" || state==="live" ? "暂无已收录的小局数据" : "比赛开始后将在这里展示各局概览。";
   const overviewCards = match.games.length ? match.games.map(g => {
-    const k0 = g.kills ? g.kills[t0] : "—";
-    const k1 = g.kills ? g.kills[t1] : "—";
+    const k0 = g.kills?.[t0] ?? "—";
+    const k1 = g.kills?.[t1] ?? "—";
     const w0 = g.winner === t0 ? "win" : g.winner ? "loss" : "";
     const w1 = g.winner === t1 ? "win" : g.winner ? "loss" : "";
     const s0 = g.blue === t0 ? '<span class="ov-side blue">蓝</span>' : g.red === t0 ? '<span class="ov-side red">红</span>' : "";
     const s1 = g.blue === t1 ? '<span class="ov-side blue">蓝</span>' : g.red === t1 ? '<span class="ov-side red">红</span>' : "";
     return `<div class="ov-game-card">
-      <div class="ov-banner"><span>第 ${g.number} 局</span></div>
+      <div class="ov-banner"><span>第 ${g.number} 局${g.winner && teams[g.winner] ? " · "+escapeHtml(teams[g.winner].short)+" 胜" : ""}</span></div>
       <div class="ov-body compact">
         <div class="ov-team left">
           ${emblem(t0)}
@@ -373,7 +435,7 @@ function matchPage(matchId) {
         </div>
       </div>
     </div>`;
-  }).join("") : '<div class="hltv-info-box muted small">比赛开始后将在这里展示各局概览。</div>';
+  }).join("") : `<div class="hltv-info-box muted small">${noGames}</div>`;
 
   // 2. Information + Rewatch Column (Right)
   const infoCol = `<div class="hltv-right-col">
@@ -386,8 +448,8 @@ function matchPage(matchId) {
           <span class="sq-tag">${escapeHtml(match.round || stages[match.stage])}</span>
           ${match.fearless ? `<span class="sq-tag">无畏征召</span>` : ""}
         </div>
-        <div class="mi-row"><span>开赛时间</span><b>${dateParts(match.start).long}</b></div>
-        <div class="mi-row"><span>状态</span><b>${statuses[match.status]}</b></div>
+        <div class="mi-row"><span>${["postponed","cancelled"].includes(match.status)?"原定时间":"开赛时间"}</span><b>${dateParts(match.start).long}</b></div>
+        <div class="mi-row"><span>状态</span><b>${statuses[state]}</b></div>
         ${game?.patch ? `<div class="mi-row"><span>游戏版本</span><b>v${escapeHtml(game.patch)}</b></div>` : ""}
       </div>
     </div>
@@ -395,7 +457,7 @@ function matchPage(matchId) {
   </div>`;
 
   // 3. Dedicated Game Switcher Bar for BP & Final Lineup
-  const bpGameBar = match.games.length ? `<div class="bp-game-bar" role="tablist" aria-label="选择小局查看 BP 与阵容">
+  const bpGameBar = match.games.length ? `<div class="bp-game-bar" role="group" aria-label="选择小局查看 BP 与阵容">
     <span class="bp-game-bar-label">切换局次</span>
     <div class="bp-game-btns">${match.games.map(g => `<button type="button" class="bp-game-btn ${g.number === game?.number ? "active" : ""}" data-bp-game="${g.number}" aria-pressed="${g.number === game?.number}">第 ${g.number} 局</button>`).join("")}</div>
   </div>` : "";
@@ -404,11 +466,11 @@ function matchPage(matchId) {
   main.innerHTML = `<div class="back-row"><a class="back-link" href="${escapeHtml(returnUrl)}" ${source ? "data-return" : ""}>${returnLabel}</a><span class="breadcrumbs"><a href="/events/${escapeHtml(match.event_id)}">${escapeHtml(events[match.event_id].short)}</a> / ${escapeHtml(match.round || stages[match.stage])}</span></div>
     <div class="page-grid"><div class="content-stack">
       <section id="overview" class="panel">
-        <div class="series-header"><div class="series-versus">${teamBlock(match.teams[0], reg0, "left")}<div>${center}<p class="series-state">${statuses[match.status]} · Bo${match.best_of}</p></div>${teamBlock(match.teams[1], reg1, "right")}</div></div>
+        <div class="series-header"><div class="series-versus">${teamBlock(match.teams[0], reg0, "left")}<div>${center}<p class="series-state">${statuses[state]} · Bo${match.best_of}</p></div>${teamBlock(match.teams[1], reg1, "right")}</div></div>
       </section>
       <div class="match-hltv-grid">
         <div class="hltv-left-col">
-          <h3 class="hltv-sec-title">概览</h3>
+          <h3 class="hltv-sec-title">小局概览 · 击杀数</h3>
           <div class="ov-game-list">${overviewCards}</div>
         </div>
         ${infoCol}
@@ -418,7 +480,7 @@ function matchPage(matchId) {
       ${lineupPanel}
       ${matchStats(match, statsScope)}
       ${typeof RFTVAnalytics!=="undefined"?RFTVAnalytics.renderMatchDuelPanel(match, game, "mid"):""}
-    </div><aside class="sidebar">${panel("同阶段比赛", related.length ? `<div class="side-list">${related.map(item => `<a class="side-item" href="/matches/${escapeHtml(item.id)}">${item.teams.map(id => escapeHtml(teams[id].short)).join(" vs ")}<small>${escapeHtml(item.round || stages[item.stage])} · ${dateParts(item.start).monthDay} ${item.score ? item.score.join(" : ") : statuses[item.status]}</small></a>`).join("")}</div>` : emptyState("暂无其他比赛"))}
+    </div><aside class="sidebar">${panel("同阶段比赛", related.length ? `<div class="side-list">${related.map(item => `<a class="side-item" href="/matches/${escapeHtml(item.id)}">${item.teams.map(id => escapeHtml(teams[id].short)).join(" vs ")}<small>${escapeHtml(item.round || stages[item.stage])} · ${dateParts(item.start).monthDay} ${item.score ? item.score.join(" : ") : statuses[displayStatus(item)]}</small></a>`).join("")}</div>` : emptyState("暂无其他比赛"))}
 ${spotlight()}</aside></div>`;
 }
 
@@ -429,8 +491,12 @@ function notFound() {
 
 function render() {
   const path = decodeURIComponent(sitePath(location.pathname).replace(/\/$/, "") || "/");
+  const active = path === "/compare" ? "players" : path === "/" ? "news" : path.startsWith("/matches/") && catalog.matches.some(m=>m.id===path.slice(9)&&m.status==="finished") ? "results" : path.split("/")[1];
+  for(const link of document.querySelectorAll(".games-menu a")){
+    if(active==="games" && link.pathname.endsWith(path))link.setAttribute("aria-current","page");
+    else link.removeAttribute("aria-current");
+  }
   document.querySelectorAll("[data-nav]").forEach(link => {
-    const active = path === "/" ? "news" : path.startsWith("/matches/") && catalog.matches.some(m=>m.id===path.slice(9)&&m.status==="finished") ? "results" : path.split("/")[1];
     const selected = active === link.dataset.nav;
     link.classList.toggle("active", selected);
     if (selected) link.setAttribute("aria-current", "page"); else link.removeAttribute("aria-current");
@@ -453,6 +519,10 @@ function render() {
     const q = new URLSearchParams(location.search);
     RFTVAnalytics.renderComparePage(q.get("a") || "", q.get("b") || "", q.get("event") || "worlds-2026");
   }
+  else if (path === "/champions" && typeof RFTVAnalytics !== "undefined") {
+    const q = new URLSearchParams(location.search);
+    RFTVAnalytics.renderChampionsDirectory(q.get("event") || "all", q.get("role") || "all", q.get("q") || "");
+  }
   else if (path.startsWith("/champions/") && typeof RFTVAnalytics !== "undefined") {
     const q = new URLSearchParams(location.search);
     RFTVAnalytics.renderChampionPage(path.slice(11), q.get("event") || "all");
@@ -473,32 +543,60 @@ function navigate(target, { replace = false, restore = false, keepScroll = false
     const from = { url: currentUrl(), scroll: window.scrollY };
     const isDetail = /^\/(?:matches|players|teams|news)\/[^/]+/.test(url.pathname);
     const state = { from: isDetail ? from : null };
+    const toStory=/^\/news\/[^/]+/.test(url.pathname);
+    if(!replace&&/^\/(?:news\/?)?$/.test(sitePath(location.pathname))){
+      const row=document.activeElement?.closest(".news-row");
+      const newsFocus=toStory&&row?.pathname===url.pathname?row.pathname:null;
+      if(newsFocus||history.state?.newsFocus)history.replaceState({...history.state,newsFocus},"",location.href);
+      if(toStory)state.newsTrail={url:from.url,depth:1};
+    }else if(toStory&&history.state?.newsTrail){
+      const trail=history.state.newsTrail;
+      state.newsTrail={...trail,depth:trail.depth+(replace?0:1)};
+    }
+    if (url.pathname.startsWith("/events/")) {
+      if (/^\/events\/?(?:[?#]|$)/.test(from.url)) state.eventList = from.url;
+      else if (sitePath(location.pathname) === url.pathname) state.eventList = history.state?.eventList;
+    }
     if (sitePath(location.pathname)===url.pathname && url.pathname.startsWith('/teams/'))replace=true;
-    if (replace) state.from = history.state?.from || null;
+    if (replace) {
+      state.from = history.state?.from || null;
+      state.filtersOpen = !!history.state?.filtersOpen;
+    }
     history[replace ? "replaceState" : "pushState"](state, "", siteBase + url.pathname + url.search + url.hash);
   }
   const previousScroll = window.scrollY;
   render();
   requestAnimationFrame(() => {
-    if (restore) window.scrollTo({ top: Number(storageGet(`scroll:${currentUrl()}`) || 0), behavior: "instant" });
+    if (restore) {
+      window.scrollTo({ top: Number(storageGet(`scroll:${currentUrl()}`) || 0), behavior: "instant" });
+      const target=history.state?.newsFocus;
+      if(target)Array.from(main.querySelectorAll(".news-row")).find(a=>a.pathname===target)?.focus({preventScroll:true});
+    }
     else if (keepScroll) window.scrollTo({ top: previousScroll, behavior: "instant" });
     else if (url.hash) document.getElementById(url.hash.slice(1))?.scrollIntoView({ behavior: "instant" });
     else window.scrollTo({ top: 0, behavior: "instant" });
   });
 }
 
-function updateQuery(updates) {
+function updateQuery(updates, keepScroll = false) {
   const query = new URLSearchParams(location.search);
   for (const [key, value] of Object.entries(updates)) {
     if (value) query.set(key, value); else query.delete(key);
   }
-  navigate(routeUrl(sitePath(location.pathname), query), { replace: true });
+  navigate(routeUrl(sitePath(location.pathname), query), { replace: true, keepScroll });
 }
 
-function selectGame(number) {
+function selectGame(number, jumpToDraft = true) {
   const query = new URLSearchParams(location.search);
   query.set("game", number);
-  navigate(`${routeUrl(sitePath(location.pathname), query)}#draft`, { replace: true });
+  const open = document.getElementById("draft")?.open;
+  const scope = document.querySelector("[data-stats-scope].active")?.dataset.statsScope;
+  if (scope && scope !== "all") query.set("stats", number);
+  navigate(routeUrl(sitePath(location.pathname), query) + (jumpToDraft ? "#draft" : ""),
+    {replace:true, keepScroll:!jumpToDraft});
+  const draft = document.getElementById("draft");
+  if (draft && open) draft.open = true;
+  document.querySelector(jumpToDraft ? "#draft summary" : ".bp-game-btn.active")?.focus({preventScroll:true});
 }
 
 function toast(message) {
@@ -514,8 +612,7 @@ document.addEventListener("click", async event => {
   const gameButton = event.target.closest("[data-game]");
   if (gameButton) { event.preventDefault(); selectGame(gameButton.dataset.game); return; }
   if (event.target.closest("[data-share]")) {
-    const query = new URLSearchParams(location.search);
-    if (!query.has("game")) query.set("game", "1");
+    const query = new URLSearchParams({game:event.target.closest("[data-share]").dataset.share});
     const url = location.origin + siteBase + routeUrl(sitePath(location.pathname), query) + "#draft";
     try { await navigator.clipboard.writeText(url); toast("本局 BP 链接已复制"); }
     catch { window.prompt("复制本局 BP 链接", url); }
@@ -526,12 +623,28 @@ document.addEventListener("click", async event => {
     navigate(sitePath(location.pathname) + location.search + "#overview", { replace: true });
     return;
   }
+  const toggleFilters = event.target.closest("[data-filter-toggle]");
+  if (toggleFilters) {
+    const open = toggleFilters.getAttribute("aria-expanded") !== "true";
+    history.replaceState({...history.state, filtersOpen: open}, "", location.href);
+    toggleFilters.setAttribute("aria-expanded", String(open));
+    toggleFilters.textContent = open ? "收起筛选" : "展开筛选";
+    return;
+  }
+  const remove = event.target.closest("[data-remove-filter]");
+  if (remove) { updateQuery({ [remove.dataset.removeFilter]: "" }); return; }
   const groupButton = event.target.closest("[data-group]");
   if (groupButton) { updateQuery({ group: groupButton.dataset.group }); return; }
-  if (event.target.closest("[data-reset-filters]")) { navigate(sitePath(location.pathname), { replace: true }); return; }
+  if (event.target.closest("[data-reset-filters]")) { updateQuery(Object.fromEntries([...event.target.closest("form").elements].filter(el => el.name).map(el => [el.name, ""]))); return; }
   if (event.target.closest("[data-retry]")) { location.reload(); return; }
   const anchor = event.target.closest("a[href]");
   if (!anchor || anchor.target === "_blank" || anchor.hasAttribute("download")) return;
+  if (anchor.matches(".skip-link")) {
+    event.preventDefault();
+    main.focus({preventScroll:true});
+    main.scrollIntoView({block:"start",behavior:"instant"});
+    return;
+  }
   const url = new URL(anchor.href, location.origin);
   if (url.origin !== location.origin) return;
   url.pathname = sitePath(url.pathname);
@@ -539,17 +652,28 @@ document.addEventListener("click", async event => {
   event.preventDefault();
   if (anchor.hasAttribute("data-return") && history.state?.from) {
     saveScroll();
-    history.back();
+    if(anchor.hasAttribute("data-news-return")&&history.state.newsTrail)history.go(-history.state.newsTrail.depth);
+    else history.back();
     return;
   }
-  const keepScroll = !!anchor.closest(".club-tabs,.player-tabs,.event-tabs,.an-tabs,.region-bar,.pm-more-btn") || (url.pathname === sitePath(location.pathname) && url.search !== location.search);
+  const keepScroll = !!anchor.closest(".club-tabs,.player-tabs,.event-tabs,.stage-tabs,.an-tabs,.region-bar,.pm-more-btn") || (url.pathname === sitePath(location.pathname) && url.search !== location.search);
+  const keyboardPageChange = event.detail === 0 && url.pathname !== sitePath(location.pathname) && !url.hash;
   navigate(url.href, { keepScroll });
+  if(anchor.closest(".player-pages"))focusPlayerResults();
+  else if(event.detail===0&&anchor.closest("#champ-profile-root .an-tabs"))
+    main.querySelector('#champ-profile-root .an-tab[aria-current="true"]')?.focus({preventScroll:true});
+  else if(event.detail===0&&anchor.closest(".event-results .stage-tabs"))
+    main.querySelector('.event-results .stage-tabs [aria-current="true"]')?.focus({preventScroll:true});
+  else if(keyboardPageChange)main.focus({preventScroll:true});
 });
 
 document.addEventListener("change", event => {
   if (event.target.matches("[data-demo-toggle]")) { updateQuery({ demo: event.target.checked ? "1" : "" }); return; }
   const form = event.target.closest("[data-filters]");
-  if (form) updateQuery(Object.fromEntries(new FormData(form)));
+  if (form) {
+    updateQuery(Object.fromEntries(new FormData(form)), !!form.closest(".event-results"));
+    document.getElementById(event.target.id)?.focus({preventScroll:true});
+  }
 });
 document.addEventListener("submit", event => { if (event.target.matches("[data-filters]")) event.preventDefault(); });
 window.addEventListener("popstate", () => navigate(currentUrl(), { restore: true }));
@@ -561,7 +685,7 @@ async function fetchCatalog() {
     const controller=new AbortController();
     const timer=setTimeout(()=>controller.abort(),20000);
     try {
-      const response=await fetch("/rftv-preview/catalog.json?v=6cdef898f120fa2a",{signal:controller.signal,cache:i?"reload":"default"});
+      const response=await fetch("/rftv-preview/catalog.json?v=ec5a425cd0ae4b7a",{signal:controller.signal,cache:i?"reload":"default"});
       if (!response.ok) throw new Error("Catalog HTTP "+response.status);
       return await response.json();
     } catch(error) {
@@ -580,6 +704,7 @@ async function load() {
     const data=await fetchCatalog();
     received=true;
     if (attempt !== requestNumber) return;
+    data.news=data.news.filter(n=>publishedNews(n));
     catalog = data;
     const today=dateParts(Date.now()).date;
     if(!data.events.some(e=>e.id==='lgc-s4'))data.events.unshift({id:'lgc-s4',name:'2026 虎牙传奇杯 S4（老头杯）',short:'老头杯 S4',category:'传奇杯',status:today>'2027-01-17'?'finished':today<'2026-12-24'?'upcoming':'live',team_count:8,date_label:'2026.12.24 – 2027.01.17',stages:['swiss','knockout']});

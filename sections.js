@@ -29,9 +29,10 @@ function miniEvents() {
 function shortMatch(m) {
   const [a,b]=m.teams;
   const date=dateParts(m.start);
+  const state=displayStatus(m);
   const sA=m.score?m.score[0]:null, sB=m.score?m.score[1]:null;
   const winA=sA!==null&&sA>sB, winB=sB!==null&&sB>sA;
-  return `<a class="short-match stacked" href="/matches/${escapeHtml(m.id)}"><div class="sm-meta"><span>${escapeHtml(events[m.event_id].short)}</span><time>${m.score?date.monthDay:date.monthDay+" "+date.time}</time></div><div class="sm-team ${winA?"won":""}">${emblem(a)}<strong>${escapeHtml(teams[a].short)}</strong>${teams[a].event_id===lgc.event_id?`<small>${escapeHtml(teams[a].captain)}</small>`:""}<b class="sm-score">${sA!==null?sA:"–"}</b></div><div class="sm-team ${winB?"won":""}">${emblem(b)}<strong>${escapeHtml(teams[b].short)}</strong>${teams[b].event_id===lgc.event_id?`<small>${escapeHtml(teams[b].captain)}</small>`:""}<b class="sm-score">${sB!==null?sB:"–"}</b></div></a>`;
+  return `<a class="short-match stacked" href="/matches/${escapeHtml(m.id)}"><div class="sm-meta"><span>${escapeHtml(events[m.event_id].short)}</span><time>${state==="awaiting"||state==="live"?statuses[state]:m.score?date.monthDay:date.monthDay+" "+date.time}</time></div><div class="sm-team ${winA?"won":""}">${emblem(a)}<strong>${escapeHtml(teams[a].short)}</strong>${teams[a].event_id===lgc.event_id?`<small>${escapeHtml(teams[a].captain)}</small>`:""}<b class="sm-score">${sA!==null?sA:"–"}</b></div><div class="sm-team ${winB?"won":""}">${emblem(b)}<strong>${escapeHtml(teams[b].short)}</strong>${teams[b].event_id===lgc.event_id?`<small>${escapeHtml(teams[b].captain)}</small>`:""}<b class="sm-score">${sB!==null?sB:"–"}</b></div></a>`;
 }
 function rail() {
   const active=catalog.matches.filter(m=>!m.demo);
@@ -61,12 +62,22 @@ function feature(){
 }
 function newsRows(news) {
   return news.map(n=>{
+    const published=dateParts(n.date);
     const cls = n.category==="全球总决赛"?"hot":n.category==="国际赛事"?"good":"";
-    return `<a class="news-row dense" href="/news/${escapeHtml(n.id)}"><span class="sq-tag ${cls}">${escapeHtml(n.category)}</span><span class="news-title">${escapeHtml(n.title)}</span><span class="news-meta"><span>${dateParts(n.date).monthDay}</span></span></a>`;
+    return `<a class="news-row dense" href="/news/${escapeHtml(n.id)}"><span class="sq-tag ${cls}">${escapeHtml(n.category)}</span><span class="news-title">${escapeHtml(n.title)}</span><span class="news-meta"><time datetime="${published.date}" title="${published.date}" aria-label="${published.date}">${published.monthDay}</time></span></a>`;
   }).join("");
 }
 function homeCommunity(){}
 let activeNewsCat = "";
+function publishedNews(item,now=Date.now()){
+  const raw=item.date;
+  if(!raw)return false;
+  if(/^\d{4}-\d{2}-\d{2}$/.test(raw)){
+    const day=Date.parse(raw);
+    return Number.isFinite(day)&&new Date(day).toISOString().slice(0,10)===raw&&day<=now+8*3600000;
+  }
+  return new Date(raw).getTime()<=now;
+}
 function recentNews(items, now=Date.now()) {
   // 北京时间含今天的 21 个自然日。
   const today=dateParts(now).date;
@@ -79,30 +90,75 @@ function recentNews(items, now=Date.now()) {
   }
   const rows=newsRows(recent)||'<div class="portal-empty">近三周暂无资讯</div>';
   if(!older.length)return rows;
-  return rows+`<details class="news-more"><summary><span>查看更多</span><span>收起早期资讯</span></summary>${newsRows(older)}</details>`;
+  return rows+`<details class="news-more" ${history.state?.newsOpen?"open":""}><summary><span>查看更多</span><span>收起早期资讯</span></summary>${newsRows(older)}</details>`;
 }
 function frontPage() {
   document.title="RFTV 峡谷赛程 · 英雄联盟赛事档案";
   const all=[...catalog.news].sort((a,b)=>Date.parse(b.date)-Date.parse(a.date));
   const cats=["",...new Set(all.map(n=>n.category))];
+  const requested=new URLSearchParams(location.search).get("category");
+  activeNewsCat=cats.includes(requested)?requested:"";
   const filtered=activeNewsCat?all.filter(n=>n.category===activeNewsCat):all;
-  const tabs=`<div class="sub-tabs" role="tablist">${cats.map(c=>`<button type="button" class="${c===activeNewsCat?"active":""}" data-news-cat="${escapeHtml(c)}">${escapeHtml(c||"全部资讯")}</button>`).join("")}</div>`;
+  const tabs=`<div id="news-list" class="sub-tabs" role="group" aria-label="资讯分类">${cats.map(c=>`<button type="button" class="${c===activeNewsCat?"active":""}" aria-pressed="${c===activeNewsCat}" data-news-cat="${escapeHtml(c)}">${escapeHtml(c||"全部资讯")}</button>`).join("")}</div>`;
   main.innerHTML=`<div class="front"><aside class="home-left"><div class="masthead"><a href="/" class="mast-logo"><img src="/rftv-preview/assets/mark.svg" alt="" width="46" height="46"><b>RFTV</b></a></div>${rankings()}<div id="hot-ratings"></div>${miniEvents()}</aside><div class="news-center">${feature()}${box("最新资讯","news",tabs+recentNews(filtered))}<div id="hot-posts"></div></div>${rail()}</div>`;
   homeCommunity();
 }
 document.addEventListener("click",e=>{
   const tab=e.target.closest("[data-news-cat]");
   if(!tab)return;
-  activeNewsCat=tab.dataset.newsCat||"";
-  frontPage();
-  document.querySelector(".sub-tabs .active")?.scrollIntoView({block:"nearest",inline:"nearest"});
+  const query=new URLSearchParams(location.search);
+  if(tab.dataset.newsCat)query.set("category",tab.dataset.newsCat);
+  else query.delete("category");
+  navigate(routeUrl("/",query),{replace:true,keepScroll:true});
+  const active=document.querySelector(".sub-tabs .active");
+  active?.focus({preventScroll:true});
+  active?.scrollIntoView({block:"nearest",inline:"nearest"});
 });
+document.addEventListener("toggle",e=>{
+  if(e.target.matches?.(".news-more") && e.target.isConnected)
+    history.replaceState({...history.state,newsOpen:e.target.open},"",location.href);
+},true);
+function storySource(source){
+  const href=safeUrl(source);
+  if(href==="#")return "";
+  const host=new URL(source).hostname;
+  if(host==="esports-api.lolesports.com")return '<span class="story-source">数据来源 · LoL Esports</span>';
+  const label=({"lolesports.com":"LoL Esports","www.bilibili.com":"哔哩哔哩","liquipedia.net":"Liquipedia"})[host]||host;
+  return `<a class="story-source" href="${href}" target="_blank" rel="noopener noreferrer">来源 · ${escapeHtml(label)} ↗</a>`;
+}
 function storyPage(id) {
   const story=catalog.news.find(n=>n.id===id);
-  if(!story)return notFound();
+  if(!story){
+    document.title="未找到资讯 · 峡谷赛程";
+    main.innerHTML=emptyState("未找到这篇资讯","可从资讯列表查看已发布的文章。","/#news-list","返回资讯");
+    return;
+  }
   document.title=story.title+" · 峡谷赛程";
   const match=catalog.matches.find(m=>m.id===story.match);
-  main.innerHTML=`<div class="back-row"><a class="back-link" href="/">返回资讯</a></div><div class="page-grid"><article class="panel story"><small>${escapeHtml(story.category)}　${dateParts(story.date).date}</small><h1>${escapeHtml(story.title)}</h1>${story.cover?`<img class="story-photo" data-remove-broken src="${escapeHtml(story.cover)}" alt="">`:""}<div class="prose">${escapeHtml(story.body)}</div>${match?matchRow(match):""}${story.event?more("/events/"+story.event,"查看世界赛专题"):""}</article>${rail()}</div>`;
+  const event=events[story.event||match?.event_id];
+  const origin=history.state?.newsTrail?.url;
+  const fromList=origin && /^\/(?:news\/?)?(?:[?#]|$)/.test(origin);
+  const category="/?category="+encodeURIComponent(story.category)+"#news-list";
+  const day=dateParts(story.date).date;
+  const today=dateParts(Date.now()).date;
+  const siblings=catalog.news.filter(n=>n.category===story.category && dateParts(n.date).date<=today)
+    .sort((a,b)=>Date.parse(b.date)-Date.parse(a.date));
+  const pos=siblings.indexOf(story);
+  const adjacent=(item,label)=>item?`<a href="/news/${encodeURIComponent(item.id)}"><small>${label} · ${dateParts(item.date).date}</small>${escapeHtml(item.title)}</a>`:"";
+  const links=pos<0?"":adjacent(siblings[pos-1],"上一篇")+adjacent(siblings[pos+1],"下一篇");
+  const excluded=new Set([story.id,siblings[pos-1]?.id,siblings[pos+1]?.id]);
+  const related=event?.id?catalog.news.filter(n=>!excluded.has(n.id)&&
+    (n.event||n.match&&catalog.matches.find(m=>m.id===n.match)?.event_id)===event.id)
+    .sort((a,b)=>Date.parse(b.date)-Date.parse(a.date)).slice(0,3):[];
+  main.innerHTML=`<div class="back-row"><a class="back-link" ${fromList?"data-return data-news-return":""} href="${fromList?escapeHtml(origin):'/'}">返回资讯</a></div>
+    <div class="page-grid"><article class="panel story">
+    <small class="story-byline"><span><a class="story-category" href="${category}">${escapeHtml(story.category)}</a>　<time datetime="${day}">${day}</time></span>${storySource(story.source)||'<span>来源未收录</span>'}</small>
+    <h1>${escapeHtml(story.title)}</h1>${story.cover?`<img class="story-photo" data-remove-broken src="${escapeHtml(story.cover)}" alt="">`:""}
+    <div class="prose">${escapeHtml(story.body)}</div>${match?matchRow(match):""}
+    ${event?.id?more("/events/"+encodeURIComponent(event.id),"查看"+escapeHtml(event.name)+"专题"):""}
+    ${related.length?`<nav class="story-related" aria-label="同赛事资讯"><h2>同赛事资讯</h2>${newsRows(related)}</nav>`:""}
+    ${links?`<nav class="story-neighbors" aria-label="同类资讯">${links}</nav>`:""}
+    </article>${rail()}</div>`;
 }
 document.addEventListener("submit", e=>{
   if(!e.target.matches(".quick-search"))return;
@@ -123,14 +179,7 @@ document.addEventListener("click",e=>{
 
 document.addEventListener("click",e=>{
   const bp=e.target.closest("[data-bp-game]");
-  if(bp){
-    const open=document.getElementById("draft")?.open;
-    const query=new URLSearchParams(location.search);
-    query.set("game",bp.dataset.bpGame);
-    if(query.has("stats"))query.set("stats",bp.dataset.bpGame);
-    navigate(routeUrl(location.pathname,query),{replace:true,keepScroll:true});
-    if(open)document.getElementById("draft").open=true;
-  }
+  if(bp)selectGame(bp.dataset.bpGame,false);
   const tab=e.target.closest("[data-stats-scope]");
   if(tab){
     const m=catalog.matches.find(x=>x.id===tab.dataset.matchId);
@@ -138,7 +187,20 @@ document.addEventListener("click",e=>{
     url.searchParams.set("stats",tab.dataset.statsScope);
     history.replaceState(history.state,"",url);
     document.getElementById("stats").outerHTML=matchStats(m,tab.dataset.statsScope);
+    document.querySelector("#stats .st-tab.active")?.focus({preventScroll:true});
   }
+});
+document.addEventListener("keydown",e=>{
+  if(e.altKey||e.ctrlKey||e.metaKey||e.shiftKey||e.isComposing)return;
+  const group=e.target.closest(".bp-game-btns,.stats-tabs");
+  if(!group||!["ArrowLeft","ArrowRight","Home","End"].includes(e.key))return;
+  const buttons=[...group.querySelectorAll("button:not(:disabled)")];
+  const index=buttons.indexOf(e.target);
+  if(index<0)return;
+  e.preventDefault();
+  const target=e.key==="Home"?0:e.key==="End"?buttons.length-1:
+    (index+(e.key==="ArrowRight"?1:-1)+buttons.length)%buttons.length;
+  if(target!==index)buttons[target].click();
 });
 function profileLink(p) {
   const id=p.profileId||catalog.rosters?.current?.[p.player?.toLowerCase()];
@@ -155,9 +217,9 @@ function matchStats(m,scope="all") {
   const isAll=scope==="all"||!played.some(g=>String(g.number)===String(scope));
   const activeGame=isAll?null:played.find(g=>String(g.number)===String(scope));
 
-  const tabs=`<div class="stats-tabs" role="tablist">
-    <button type="button" class="st-tab ${isAll?"active":""}" data-stats-scope="all" data-match-id="${escapeHtml(m.id)}">全部（${played.length}局汇总）</button>
-    ${played.map(g=>`<button type="button" class="st-tab ${!isAll&&activeGame?.number===g.number?"active":""}" data-stats-scope="${g.number}" data-match-id="${escapeHtml(m.id)}">第 ${g.number} 局</button>`).join("")}
+  const tabs=`<div class="stats-tabs" role="group" aria-label="比赛数据范围">
+    <button type="button" class="st-tab ${isAll?"active":""}" aria-pressed="${isAll}" data-stats-scope="all" data-match-id="${escapeHtml(m.id)}">全部（${played.length}局汇总）</button>
+    ${played.map(g=>`<button type="button" class="st-tab ${!isAll&&activeGame?.number===g.number?"active":""}" aria-pressed="${activeGame?.number===g.number}" data-stats-scope="${g.number}" data-match-id="${escapeHtml(m.id)}">第 ${g.number} 局</button>`).join("")}
   </div>`;
 
   const roleOrder=["top","jungle","mid","bot","support"];
@@ -343,11 +405,8 @@ function initDirectory(data) {
     const region=teamRegions.get(t?.id)||'unknown';
     const seasonRegions=[...new Set((catalog.rosters.history[id]||[]).map(([ev])=>ev.split('/')).filter(([k,y])=>leagueOrder.includes(k)&&y==='2026').map(([k])=>k))];
     const aliases={"70299":"南大根 迪亚布尔","1971":"李相赫 飞科 大魔王","35381":"左手","52625":"阿宾"};
-    const effClubs=t?[t]:seasonClubs.map(cid=>teams[cid]).filter(Boolean);
-    const terms=[p.id,aliases[id],data.details?.[id]?.handle,p.title,p.name,p.romanized_name,...effClubs.flatMap(c=>[c.short,c.name])].filter(Boolean).join(" ").toLowerCase();
-    const compact=terms.split(" ").map(normalizeSearch).join("|");
     const names=[p.id,aliases[id],data.details?.[id]?.handle,p.name,p.romanized_name,p.title].filter(Boolean).map(normalizeSearch).join("|");
-    return {id,p,terms,t,world,region,seasonRegions,seasonClubs,names,compact:compact+"|"+names};
+    return {id,p,t,world,region,seasonRegions,seasonClubs,names};
   }).sort((a,b)=>(records[b.id]?.matches.length||0)-(records[a.id]?.matches.length||0)||a.p.id.localeCompare(b.p.id));
 }
 function playersPage(id) {
@@ -362,7 +421,7 @@ function playersPage(id) {
       requestAnimationFrame(()=>window.scrollTo({top:Number(storageGet("scroll:"+origin)||0),behavior:"instant"}));
     }).catch(()=>{
       directoryRequest=null;
-      if(currentUrl()===origin)main.innerHTML=panel("选手资料",emptyState("选手资料暂时无法加载","请稍后重试。","/players","重试"));
+      if(currentUrl()===origin)main.innerHTML=panel("选手资料",emptyState("选手资料暂时无法加载","请稍后重试。",origin,"重试"));
     });
     return;
   }
@@ -371,21 +430,22 @@ function playersPage(id) {
   const val=k=>query.get(k)||"";
   const countriesList=[...new Set(directoryData.entries.map(x=>countryInfo(x.p.country).label))].sort((a,b)=>a.localeCompare(b,'zh'));
   const select=(key,label,values)=>`<select aria-label="${label}" name="${key}">${option('',label,val(key))}${values.map(([k,v])=>option(k,v,val(key))).join('')}</select>`;
-  const filtered=matchingPlayers(directoryData.entries,normalizeSearch(val('q').trim())).filter(({p})=>{
+  const scope=val("scope"),q=normalizeSearch(val("q"));
+  const leagues=new Map(catalog.rankings.map(r=>[r.team,r.league]));
+  const records=matchingPlayers(directoryData.entries,q,scope,leagues).filter(({p})=>{
     const a=val('age')?clubAge(p.birth_date):null;
     return (!val('role')||position(p).includes(val('role'))) &&
       (!val('status')||(p.status||'').toLowerCase()===val('status')) &&
       (!val('country')||countryInfo(p.country).label===countryInfo(val('country')).label) &&
       (!val('age')||a!=null&&(val('age')==='u20'?a<20:val('age')==='20'?a>=20&&a<25:a>=25));
   });
-  const leagues=new Map(catalog.rankings.map(r=>[r.team,r.league]));
-  const records=filtered.map(r=>{
-    const ids=r.t?.id?[r.t.id]:(r.seasonClubs||[]);
-    const regions=ids.length?[...new Set(ids.map(k=>leagues.get(k)).filter(Boolean))]:(r.seasonRegions||[]);
-    const hasMatch=!!(directoryData.records[r.id]?.matches?.length);
-    return {...r,ids,regions,hasMatch};
-  }).filter(r=>r.regions.some(rg=>leagueOrder.includes(rg)));
-  const entries=records.filter(r=>(!val('club')||r.ids.includes(val('club')))&&(!val("region")||r.regions.includes(val("region"))));
+  function affiliation(r){
+    const ids=r.ids.filter(k=>(!val("club")||k===val("club"))&&(!val("region")||val("region")==="unknown"||leagues.get(k)===val("region")));
+    const labels=ids.map(k=>teams[k]?.short||k.toUpperCase());
+    const label=labels.length?(r.current?"现队 ":"2026 参赛 ")+labels.join(" / "):"战队待确认";
+    return `<small class="player-affiliation" title="${escapeHtml(label)}">${escapeHtml(label)}</small>`;
+  }
+  const entries=records.filter(r=>(!val('club')||r.ids.some(k=>k===val('club')&&(!val('region')||leagues.get(k)===val('region'))))&&(!val("region")||r.regions.includes(val("region"))));
   const activeLeagues=val('region')?[val('region')]:leagueOrder;
   const clubSelectHtml=`<select aria-label="全部战队" name="club">${option('','全部战队',val('club'))}${activeLeagues.map(lg=>{
     const items=catalog.rankings.filter(r=>r.league===lg);
@@ -394,42 +454,70 @@ function playersPage(id) {
   }).join('')}</select>`;
   const order=directoryOrder(query,entries,{id:["选手 ID",x=>x.p.id],name:["姓名",x=>x.p.name||x.p.romanized_name||null],country:["国家或地区",x=>x.p.country?countryInfo(x.p.country).label:null]});
   const pages=Math.max(1,Math.ceil(entries.length/30));
-  const page=Math.min(pages,Math.max(1,parseInt(val("page"))||1));
+  const page=Math.min(pages,Math.max(1,Math.trunc(Number(val("page")))||1));
   const href=n=>{const params=new URLSearchParams(query);params.set("page",n);return routeUrl("/players",params);};
+  const pager=pages>1?`<nav class="pagination player-pages" aria-label="选手分页">
+    ${page>1?`<a rel="prev" href="${escapeHtml(href(page-1))}">上一页</a>`:""}
+    <form data-page-jump><input aria-label="跳至第几页" type="number" inputmode="numeric" min="1" max="${pages}" value="${page}">
+    <span> / ${pages}</span><button type="submit">跳转</button></form>
+    ${page<pages?`<a rel="next" href="${escapeHtml(href(page+1))}">下一页</a>`:""}</nav>`:"";
   document.title="选手 · 峡谷赛程";
-  main.innerHTML=`<div class="page-heading page-heading-flex"><div><h1>职业选手</h1><span class="muted small">${entries.length} 人</span></div><div class="ph-actions"><a class="an-act-btn primary" href="/compare">1v1 雷达对比</a><a class="an-act-btn" href="/players?compare=1">同位置小局对比</a></div></div><div class="page-grid"><section class="panel">${regionTabs('/players',query,records,true)}<form class="player-filter scout"><input type="hidden" name="region" value="${escapeHtml(val('region'))}"><input name="q" aria-label="搜索选手" placeholder="游戏 ID、姓名、现役战队（输入即搜）" value="${escapeHtml(val('q'))}">
+  main.innerHTML=`<div class="page-heading page-heading-flex"><div><h1>职业选手</h1><span class="muted small">${entries.length} 人</span></div><div class="ph-actions"><a class="an-act-btn primary" href="/compare">1v1 雷达对比</a><a class="an-act-btn" href="/players?compare=1">同位置小局对比</a></div></div><div class="page-grid"><section class="panel">${regionTabs('/players',query,records,true)}<form class="player-filter scout"><input type="hidden" name="region" value="${escapeHtml(val('region'))}"><input name="q" aria-label="搜索选手" placeholder="游戏 ID、姓名、战队全名或简称" value="${escapeHtml(val('q'))}">
     ${select("role","全部位置",Object.entries(rolesCN))}<a class="scout-reset" href="/players">重置</a>
     ${select("status","全部状态",Object.entries(stateCN).filter(([k])=>!['acive','passed away'].includes(k)))}
     ${'<select name="country" aria-label="国家和地区">'+option('',"国家和地区",val('country'))+countriesList.map(k=>option(k,k,val('country')?countryInfo(val('country')).label:'')).join('')+'</select>'}${clubSelectHtml}
+    ${select('scope','现队优先',[['current','仅现队'],['season','2026 参赛队']])}
     ${select('age','全部年龄',[['u20','20 岁以下'],['20','20–24 岁'],['25','25 岁及以上']])}</form>
-    ${order}<div class="scout-grid">${entries.slice((page-1)*30,page*30).map(r=>{const {p,id}=r;return `<a class="scout-card" href="/players/${id}">${portrait(id)}<strong>${escapeHtml(p.id)}</strong><small>${escapeHtml(p.name||p.romanized_name||'—')}</small><small>${nationality(p.country)}</small></a>`}).join("")}</div>${entries.length?'':emptyState("未找到选手","可更换选手 ID 或清除筛选。","/players","全部选手")}
-    <div class="pagination">${page>1?`<a href="${href(page-1)}">上一页</a>`:""}<span>${page} / ${pages}</span>${page<pages?`<a href="${href(page+1)}">下一页</a>`:""}</div></section><aside class="sidebar">${rankings()}</aside></div>`;
+    ${order}<div class="scout-grid" id="player-results" tabindex="-1" aria-label="选手列表，第 ${page} 页">${entries.slice((page-1)*30,page*30).map(r=>{const {p,id}=r;return `<a class="scout-card" href="/players/${id}">${portrait(id)}<strong>${escapeHtml(p.id)}</strong><small>${escapeHtml(p.name||p.romanized_name||'—')}</small><small>${nationality(p.country)}</small>${affiliation(r)}</a>`}).join("")}</div>${entries.length?'':emptyState("未找到选手","可更换选手 ID 或清除筛选。","/players","全部选手")}
+    ${pager}</section><aside class="sidebar">${rankings()}</aside></div>`;
 }
-function applyPlayerFilter(form, keepFocus){
+let playerSearchTimer=0;
+function applyPlayerFilter(form,control){
+  clearTimeout(playerSearchTimer);
+  if(!form?.isConnected)return;
   const params=new URLSearchParams(new FormData(form));
   for(const key of [...params.keys()])if(!params.get(key))params.delete(key);
+  const previous=new URLSearchParams(location.search);
+  for(const key of ["order","direction"])if(previous.has(key))params.set(key,previous.get(key));
+  const focused=control===document.activeElement;
   navigate(routeUrl("/players",params),{replace:true,keepScroll:true});
-  if(keepFocus){
-    const inp=document.querySelector('.player-filter input[name="q"]');
-    if(inp){inp.focus({preventScroll:true});inp.setSelectionRange(inp.value.length,inp.value.length);}
-  }
+  if(!focused)return;
+  const next=document.querySelector(".player-filter").elements.namedItem(control.name);
+  next?.focus({preventScroll:true});
+  if(next && control.name==="q")next.setSelectionRange(control.selectionStart,control.selectionEnd);
 }
 document.addEventListener("submit",e=>{
+  if(e.target.matches("[data-page-jump]")){
+    e.preventDefault();
+    const params=new URLSearchParams(location.search);
+    params.set("page",e.target.querySelector("input").value||"1");
+    navigate(routeUrl("/players",params));
+    focusPlayerResults();
+    return;
+  }
   if(!e.target.matches(".player-filter"))return;
   e.preventDefault();
-  applyPlayerFilter(e.target,false);
+  applyPlayerFilter(e.target,e.target.elements.q);
 });
+function focusPlayerResults(){
+  requestAnimationFrame(()=>{
+    const results=document.getElementById("player-results");
+    results?.focus({preventScroll:true});
+    results?.scrollIntoView({block:"start",behavior:"instant"});
+  });
+}
 document.addEventListener("change",e=>{
   const form=e.target.closest(".player-filter");
-  if(form)applyPlayerFilter(form,false);
+  if(form&&e.target.name!=="q")applyPlayerFilter(form,e.target);
 });
-let playerSearchTimer=0;
-document.addEventListener("input",e=>{
+function queuePlayerSearch(e){
   if(!e.target.matches('.player-filter input[name="q"]'))return;
-  const form=e.target.closest(".player-filter");
   clearTimeout(playerSearchTimer);
-  playerSearchTimer=setTimeout(()=>applyPlayerFilter(form,true),240);
-});
+  if(e.isComposing||e.type==="compositionstart")return;
+  const input=e.target;
+  playerSearchTimer=setTimeout(()=>applyPlayerFilter(input.form,input),240);
+}
+for(const type of ["input","compositionstart","compositionend"])document.addEventListener(type,queuePlayerSearch);
 function careerLine(team, entries) {
   const years=new Map();
   for(const ev of entries) {
@@ -474,18 +562,25 @@ function playerPage(id) {
   document.title=p.id+" · 峡谷赛程";
 
   const extra=directoryData.details?.[id]||{};
-  const current=extra.team||p.team;
-  const currentTeam=directoryData.entries.find(r=>r.id===id)?.t;
+  const membership=directoryData.entries.find(r=>r.id===id);
+  const currentTeam=membership?.t;
+  const seasonTeams=membership?.seasonClubs.filter(k=>teams[k])||[];
   const profileDate=p.birth_date;
   const today=dateParts(Date.now()).date;
   const age=/^\d{4}-\d{2}-\d{2}$/.test(profileDate)?Number(today.slice(0,4))-Number(profileDate.slice(0,4))-Number(today.slice(5)<profileDate.slice(5)):null;
   const stats={games:0,wins:0,kda:[0,0,0]};
+  const appearances=new Map();
   for(const match of matches)for(const game of match.games){
-    const player=game.lineups?.[rec.team]?.find(v=>catalog.rosters.current[v.player.toLowerCase()]===id);
-    if(!player)continue;
-    stats.games++;
-    stats.wins+=Number(game.winner===rec.team);
-    player.kda.forEach((value,i)=>stats.kda[i]+=value);
+    for(const [team,lineup] of Object.entries(game.lineups||{})){
+      const player=lineup.find(v=>catalog.rosters.current[v.player.toLowerCase()]===id);
+      if(!player)continue;
+      if(!appearances.has(match.event_id))appearances.set(match.event_id,new Set());
+      appearances.get(match.event_id).add(team);
+      stats.games++;
+      stats.wins+=Number(game.winner===team);
+      player.kda.forEach((value,i)=>stats.kda[i]+=value);
+      break;
+    }
   }
 
   const back=hasOrigin?.url||"/players";
@@ -509,8 +604,9 @@ function playerPage(id) {
     <div class="socials">${social}</div>
     ${row("年龄",age!==null&&age>=0?`${age} 岁 · ${profileDate}`:"—")}
     ${row("国家和地区",nationality(p.country))}
-    ${row("目前战队",currentTeam?teamLink(currentTeam.id):escapeHtml(current||"—"))}
-    ${rec?row("2026 世界赛",teamLink(rec.team)):""}
+    ${row("目前战队",currentTeam?teamLink(currentTeam.id):"待确认")}
+    ${seasonTeams.length?row("2026 参赛队",seasonTeams.map(k=>teamLink(k)).join(" / ")):""}
+    ${[...appearances].map(([key,clubs])=>row(key==="worlds-2026"?"2026 世界赛":"2026 MSI",[...clubs].map(team=>teamLink(team)).join(" / "))).join("")}
     ${row("状态",escapeHtml(status||"—"))}
     ${row("累计奖金（估算）",money(extra.earnings_usd))}
   </section>`;
@@ -546,20 +642,20 @@ function playerPage(id) {
   const showAllMatches=pQuery.get("all")==="1";
 
   function renderPlayerMatchesTab(){
-    const upcoming=matches.filter(m=>m.status!=="finished");
+    const upcoming=sortMatches(matches.filter(m=>!["finished","cancelled"].includes(m.status)));
     const finished=matches.filter(m=>m.status==="finished");
-    const upHtml=panel(`即将进行的比赛 · ${escapeHtml(p.id)}`,upcoming.length?groupedMatches(upcoming):`<div class="pm-empty">暂无即将进行的已排期比赛，赛程更新后将自动显示。</div>`);
-    if(!finished.length)return upHtml+panel(`近期赛果 · ${escapeHtml(p.id)}`,vacant("本站尚未收录该选手的已完赛记录"));
+    const upHtml=panel(`即将进行的比赛 · ${escapeHtml(p.id)}`,upcoming.length?groupedMatches(upcoming):`<div class="pm-empty">暂无已确认该选手出场的赛程。</div>`);
+    if(!finished.length)return upHtml+panel(`近期赛果 · ${escapeHtml(p.id)}`,vacant("2026 MSI 和世界赛暂无该选手的出场记录"));
     const shown=showAllMatches?finished:finished.slice(0,10);
     const byEv=[];
     for(const m of shown){
       const evName=events[m.event_id]?.name||m.event_id||"其他赛事";
-      let grp=byEv.find(x=>x.evName===evName);
-      if(!grp){grp={evName,items:[]};byEv.push(grp);}
+      let grp=byEv.find(x=>x.key===m.event_id);
+      if(!grp){grp={key:m.event_id,evName,items:[]};byEv.push(grp);}
       grp.items.push(m);
     }
     const rowsHtml=byEv.map(grp=>`
-      <div class="pm-ev-banner">${escapeHtml(grp.evName)}</div>
+      <div class="pm-ev-banner"><a href="/events/${encodeURIComponent(grp.key)}">${escapeHtml(grp.evName)} →</a></div>
       ${grp.items.map(m=>{
         const [a,b]=m.teams;
         const win=winnerOf(m);
@@ -567,16 +663,16 @@ function playerPage(id) {
         return `<div class="pm-row">
           <span class="pm-date">${dateParts(m.start).date}</span>
           <div class="pm-duel">
-            <span class="pm-team left ${win===a?"win":"lose"}"><b>${escapeHtml(teams[a]?.short||a)}</b>${emblem(a)}</span>
+            <a href="/teams/${encodeURIComponent(a)}" class="pm-team left ${win===a?"win":win?"lose":""}"><b>${escapeHtml(teams[a]?.short||a)}</b>${emblem(a)}</a>
             <span class="pm-score"><b class="${win===a?"win":""}">${sa}</b><i>:</i><b class="${win===b?"win":""}">${sb}</b></span>
-            <span class="pm-team right ${win===b?"win":"lose"}">${emblem(b)}<b>${escapeHtml(teams[b]?.short||b)}</b></span>
+            <a href="/teams/${encodeURIComponent(b)}" class="pm-team right ${win===b?"win":win?"lose":""}">${emblem(b)}<b>${escapeHtml(teams[b]?.short||b)}</b></a>
           </div>
-          <a class="pm-stats-btn" href="/matches/${encodeURIComponent(m.id)}">战报</a>
+          <a class="pm-stats-btn" aria-label="${escapeHtml(dateParts(m.start).date)} ${escapeHtml(teams[a]?.short||a)} 对阵 ${escapeHtml(teams[b]?.short||b)} 战报" href="/matches/${encodeURIComponent(m.id)}">战报</a>
         </div>`;
       }).join("")}
     `).join("");
-    const footBtn=finished.length>10&&!showAllMatches?`<a class="pm-more-btn" href="/players/${encodeURIComponent(id)}?tab=matches&all=1">查看 ${escapeHtml(p.id)} 全部 ${finished.length} 场赛果</a>`:"";
-    return upHtml+panel(`近期赛果 · ${escapeHtml(p.id)}`, `<div class="pm-table"><div class="pm-head"><span>日期</span><span>对阵与比分</span><span>数据</span></div>${rowsHtml}</div>${footBtn}`);
+    const footBtn=finished.length>10?`<a class="pm-more-btn" href="/players/${encodeURIComponent(id)}?tab=matches${showAllMatches?"":"&all=1"}">${showAllMatches?"收起至最近 10 场":"查看全部 "+finished.length+" 场赛果"}</a>`:"";
+    return upHtml+panel(`近期赛果 · ${escapeHtml(p.id)}`, `<p class="pm-scope">2026 MSI 与世界赛 · 已显示 ${shown.length} / ${finished.length} 场系列赛</p><div class="pm-table"><div class="pm-head"><span>日期</span><span>对阵与比分</span><span>数据</span></div>${rowsHtml}</div>${footBtn}`);
   }
 
   const tabBody={
@@ -611,7 +707,7 @@ document.addEventListener("click",e=>{
 });
 
 function loadPlayers(){
-  return directoryRequest??=fetch("/rftv-preview/players.json?v=6cdef898f120fa2a").then(r=>{if(!r.ok)throw Error();return r.json();}).then(initDirectory);
+  return directoryRequest??=fetch("/rftv-preview/players.json?v=ec5a425cd0ae4b7a").then(r=>{if(!r.ok)throw Error();return r.json();}).then(initDirectory);
 }
 
 
@@ -630,17 +726,24 @@ function advancedStats(g){
 function normalizeSearch(value){
   return String(value||"").normalize("NFKC").toLowerCase().replace(/[\s._·-]+/g,"");
 }
-function matchingPlayers(entries,q){
-  if(!q)return entries;
-  const names=entries.filter(r=>r.names.includes(q));
-  const club=Object.values(teams).find(t=>normalizeSearch(t.short)===q||normalizeSearch(t.name)===q);
-  let matches=names;
-  if(club&&activeSquads[club.id]){
-    const roster=new Set(Object.values(activeSquads[club.id].roles).flat());
-    matches=entries.filter(r=>roster.has(r.id));
-  }else if(club)matches=entries.filter(r=>r.t?.id===club.id||normalizeSearch(r.p.id)===q||normalizeSearch(directoryData.details?.[r.id]?.team)===normalizeSearch(club.name));
-  if(!matches.length)matches=entries.filter(r=>r.compact.includes(q));
-  return matches.sort((a,b)=>searchRank(a,q)-searchRank(b,q));
+function matchingPlayers(entries,q,scope="",leagues=new Map(catalog.rankings.map(r=>[r.team,r.league]))){
+  const searchedTeam=q&&Object.values(teams).find(t=>[t.short,t.name].some(name=>normalizeSearch(name)===q));
+  const byTeam=searchedTeam||(q&&!entries.some(r=>r.names.includes(q)));
+  const teamIds=byTeam?new Set(searchedTeam?[searchedTeam.id]:Object.values(teams)
+    .filter(t=>[t.short,t.name].some(name=>normalizeSearch(name).includes(q))).map(t=>t.id)):null;
+  const records=[];
+  for(const r of entries){
+    if(q&&!teamIds&&!r.names.includes(q))continue;
+    const current=scope!=="season"&&!!r.t?.id;
+    const candidates=current?[r.t.id]:scope==="current"?[]:r.seasonClubs;
+    const ids=teamIds?candidates.filter(k=>teamIds.has(k)):candidates;
+    if(!ids.length&&(teamIds||scope==="current"||scope==="season"))continue;
+    const regions=ids.length?[...new Set(ids.map(k=>leagues.get(k)))]:r.seasonRegions;
+    const known=regions.filter(rg=>leagueOrder.includes(rg));
+    records.push({...r,current,ids,regions:known.length?known:["unknown"]});
+  }
+  if(q)records.sort((a,b)=>searchRank(a,q)-searchRank(b,q));
+  return records;
 }
 function searchRank({p,t},q){
   const value=normalizeSearch(q),id=normalizeSearch(p.id);
@@ -654,58 +757,111 @@ function initSearch(){
     if(matchMedia("(max-width:540px)").matches&&!input.value){e.preventDefault();input.focus()}
   });
   input.autocomplete="off";
+  input.setAttribute("role","combobox");
+  input.setAttribute("aria-autocomplete","list");
+  input.setAttribute("aria-label","搜索选手、战队、赛事、对阵、英雄或资讯");
+  form.querySelector("button").setAttribute("aria-label","全站搜索");
   const menu=document.createElement("div");
+  menu.setAttribute("role","listbox");menu.setAttribute("aria-label","搜索建议");
   menu.className="search-menu";menu.hidden=true;
   menu.id="suggestions";input.setAttribute("aria-controls",menu.id);
   input.setAttribute("aria-expanded","false");
-  form.append(menu);
-  let index=-1,seq=0;
-  function close(){seq++;index=-1;menu.hidden=true;input.setAttribute("aria-expanded","false");input.removeAttribute("aria-activedescendant")}
+  const status=document.createElement("span");
+  status.className="search-feedback";
+  status.setAttribute("role","status");
+  status.setAttribute("aria-atomic","true");
+  form.append(menu,status);
+  let index=-1,seq=0,composing=false,metricsCatalog,metrics;
+  function close(){seq++;index=-1;status.textContent="";menu.hidden=true;input.setAttribute("aria-expanded","false");input.removeAttribute("aria-activedescendant")}
   async function update(){
     const q=normalizeSearch(input.value);
     close();
-    if(!catalog||!q)return;
+    if(!catalog||!q||composing)return;
     const token=seq;
     const links=[];
-    function add(href,label,type){
-      links.push(`<a id="suggest-${links.length}" href="${escapeHtml(href)}"><strong>${escapeHtml(label)}</strong><small>${escapeHtml(type)}</small></a>`);
+    function add(href,label,type,icon=""){
+      links.push(`<a role="option" aria-selected="false" tabindex="-1" id="suggest-${links.length}" href="${escapeHtml(href)}">${icon}<strong>${escapeHtml(label)}</strong><small>${escapeHtml(type)}</small></a>`);
     }
     const clubs=catalog.teams.filter(t=>!["summit","harbor"].includes(t.id)&&[t.short,t.name].some(n=>normalizeSearch(n).includes(q))).sort((a,b)=>Number(normalizeSearch(b.short)===q)-Number(normalizeSearch(a.short)===q));
     const eventsFound=catalog.events.filter(e=>!e.demo&&normalizeSearch([e.id,e.name,e.short,e.id==="worlds-2026"?"S16":""].join(" ")).includes(q));
     try{await loadPlayers()}catch{directoryRequest=null}
     if(token!==seq||!form.contains(document.activeElement))return;
     const people=matchingPlayers(directoryData?.entries||[],q);
-    const player=r=>add("/players/"+r.id,[r.p.id,r.p.name].filter(Boolean).join(" · "),"选手"+(r.t?" / "+r.t.short:""));
-    const exact=people.filter(r=>searchRank(r,q)===0).slice(0,2);
+    if(metricsCatalog!==catalog && typeof RFTVAnalytics!=="undefined"){
+      metrics=RFTVAnalytics.searchMetrics();
+      metricsCatalog=catalog;
+    }
+    const exact=people.filter(r=>searchRank(r,q)===0).slice(0,7);
+    const player=r=>{
+      const stat=metrics?.players.get(String(r.id));
+      const rating=Number.isFinite(stat?.rix)?" · "+stat.event+" RIX "+stat.rix.toFixed(2):"";
+      const photo=playerImages[r.id];
+      const icon=photo?.startsWith("/rftv-preview/assets/")?`<img src="${escapeHtml(photo)}" width="26" height="26" alt="" data-remove-broken>`:"";
+      const same=exact.some(other=>other.id!==r.id&&normalizeSearch(other.p.id)===normalizeSearch(r.p.id));
+      const identity=same?[...position(r.p).map(k=>rolesCN[k]),"#"+r.id]:[];
+      const club=r.ids.map(k=>teams[k]?.short||k.toUpperCase()).join(" / ");
+      const affiliation=club?(r.current?"现队 ":"2026 参赛 ")+club:"战队待确认";
+      add("/players/"+r.id,[r.p.id,r.p.name,...identity].filter(Boolean).join(" · ")+rating,"选手 · "+affiliation,icon);
+    };
     exact.forEach(player);
-    clubs.slice(0,2).forEach(t=>add("/teams/"+t.id,t.short+" · "+t.name,"战队"));
+    clubs.slice(0,2).forEach(t=>add("/teams/"+t.id,t.short+" · "+t.name,"战队",emblem(t.id)));
     eventsFound.slice(0,2).forEach(e=>add("/events/"+e.id,e.name,"赛事"));
+    const heroes=Object.entries(catalog.champions||{}).filter(([key,h])=>[key,h.name].some(n=>normalizeSearch(n).includes(q)));
+    heroes.sort(([a],[b])=>Number(normalizeSearch(b)===q)-Number(normalizeSearch(a)===q));
+    for(const [key,h] of heroes.slice(0,4)){
+      const count=metrics?.champions.get(key);
+      const bp=count&&metrics.games?" · BP "+Math.round(count*100/metrics.games)+"%":"";
+      const icon=h.image?`<img src="${escapeHtml(h.image)}" width="26" height="26" alt="" data-remove-broken>`:"";
+      add("/champions/"+encodeURIComponent(key),h.name+" · "+key,"英雄"+bp,icon);
+    }
+    const tokens=input.value.normalize("NFKC").trim().split(/\s+/).filter(t=>!/^vs\.?$/i.test(t)).map(normalizeSearch).filter(Boolean);
+    const series=catalog.matches.filter(m=>{
+      if(m.demo||m.teams.length!==2||!tokens.length)return false;
+      const fields=[...m.teams.flatMap(t=>[t,teams[t]?.short,teams[t]?.name]),m.round,events[m.event_id]?.short,events[m.event_id]?.name,m.event_id].map(normalizeSearch);
+      return tokens.every(token=>fields.some(f=>f.includes(token)));
+    });
+    const addSeries=()=>sortMatches(series,true).slice(0,4).forEach(m=>{
+      const label=m.teams.map(t=>teams[t]?.short||t).join(" vs ");
+      add("/matches/"+encodeURIComponent(m.id),label+" · "+(events[m.event_id]?.short||m.event_id)+" "+(m.round||""),dateParts(m.start).date);
+    });
+    if(tokens.length>1)addSeries();
     people.filter(r=>!exact.includes(r)).slice(0,Math.max(1,7-links.length)).forEach(player);
-    add("/players?q="+encodeURIComponent(input.value.trim()),people.length?"查看全部匹配选手":"搜索选手目录",people.length+" 条");
-    menu.innerHTML=links.join("");menu.hidden=false;input.setAttribute("aria-expanded","true");
+    if(tokens.length<=1)addSeries();
+    catalog.news.filter(n=>normalizeSearch(n.title).includes(q)).slice(0,2)
+      .forEach(n=>add("/news/"+encodeURIComponent(n.id),n.title,"资讯"));
+    const empty=!links.length;
+    const fallback=!directoryData?"选手库加载失败，进入目录重试":links.length?"查看全部匹配选手":"没有匹配结果，请换个关键词";
+    if(people.length||!links.length||!directoryData)
+      add("/players?q="+encodeURIComponent(input.value.trim()),fallback,directoryData?people.length+" 条":"重试");
+    status.textContent=!directoryData?fallback:empty?"没有匹配结果":links.length+" 条搜索建议";
+    menu.innerHTML=links.join("");menu.hidden=false;menu.scrollTop=0;input.setAttribute("aria-expanded","true");
   }
+  input.addEventListener("compositionstart",()=>{composing=true;close()});
+  input.addEventListener("compositionend",()=>{composing=false;update()});
   input.addEventListener("input",update);
   input.addEventListener("focus",update);
   input.addEventListener("keydown",e=>{
-    if(e.isComposing)return;
+    if(e.isComposing||composing)return;
     if(e.key==="Escape"){close();return}
-    if(menu.hidden||!["ArrowUp","ArrowDown"].includes(e.key))return;
+    if(!["ArrowUp","ArrowDown","PageUp","PageDown"].includes(e.key))return;
+    if(menu.hidden){if(input.value.trim()){e.preventDefault();update()}return}
     e.preventDefault();
     const rows=[...menu.children];
-    index=index<0?(e.key==="ArrowDown"?0:rows.length-1):(index+(e.key==="ArrowDown"?1:-1)+rows.length)%rows.length;
-    rows.forEach((a,i)=>a.classList.toggle("chosen",i===index));
+    index=e.key==="PageUp"?0:e.key==="PageDown"?rows.length-1:index<0?(e.key==="ArrowDown"?0:rows.length-1):(index+(e.key==="ArrowDown"?1:-1)+rows.length)%rows.length;
+    rows.forEach((a,i)=>{a.classList.toggle("chosen",i===index);a.setAttribute("aria-selected",String(i===index))});
     input.setAttribute("aria-activedescendant",rows[index].id);
     rows[index].scrollIntoView({block:"nearest"});
   });
   form.addEventListener("submit",async e=>{
     e.preventDefault();e.stopPropagation();
+    if(composing)return;
     const value=input.value.trim();
     if(value&&menu.hidden){
       const pending=update(),token=seq;
       await pending;
       if(token!==seq)return;
     }
-    if(!menu.hidden&&menu.children.length>1){
+    if(!menu.hidden&&menu.children.length){
       const href=menu.children[Math.max(0,index)].getAttribute("href");
       close();input.blur();navigate(href);
     }else{

@@ -5,9 +5,10 @@ const teamLink=id=>`<a class="team-chip" href="/teams/${encodeURIComponent(id)}"
 const eventMatches=id=>sortMatches(catalog.matches.filter(m=>m.event_id===id));
 function eventFacts(event,matches) {
   const details=catalog.event_details?.[event.id];
-  const count=details?.placements?.length||event.team_count||new Set(matches.flatMap(m=>m.teams)).size;
-  const date=event.date_label&&!event.date_label.includes("待公布")?event.date_label.replace(" 北京时间",""):"—";
-  return `<div class="event-facts">${[["比赛日期",date],["总奖金",money(details?.prize??event.prize)],["参赛队伍",count?count+" 支":"—"]].map(([k,v])=>`<div><small>${k}</small><strong>${escapeHtml(v)}</strong></div>`).join("")}</div>`;
+  const confirmed=event.team_count||details?.placements?.length;
+  const count=confirmed||new Set(matches.filter(m=>m.status!=="cancelled").flatMap(m=>m.teams).filter(id=>teams[id])).size;
+  const date=event.date_label?.replace(" 北京时间","")||"日期待公布";
+  return `<div class="event-facts">${[["比赛日期",date],["总奖金",money(details?.prize??event.prize)],[confirmed||!count?"参赛队伍":"已收录队伍",count?count+" 支":"—"]].map(([k,v])=>`<div><small>${k}</small><strong>${escapeHtml(v)}</strong></div>`).join("")}</div>`;
 }
 const eventLogos={
   "lgc-s4":"lgc.jpg","worlds-2026":"worlds.png","msi-2026":"msi.png","first-stand-2027":"first-stand.png",
@@ -16,17 +17,51 @@ const eventLogos={
 function eventCard(event) {
   const logo=eventLogos[event.id];
   const matches=eventMatches(event.id);
-  const next=matches.find(m=>["scheduled","live"].includes(m.status));
+  const now=Date.now();
+  const next=matches.find(m=>m.status==="live") ||
+    matches.find(m=>displayStatus(m,now)==="scheduled");
+  const waiting=matches.some(m=>displayStatus(m,now)==="awaiting");
+  const finished=matches.filter(m=>m.status==="finished").length;
+  const other=matches.length-finished;
+  const key=encodeURIComponent(event.id);
+  const paths=[
+    other?`<a href="/matches?event=${key}">赛程 · ${other} 场</a>`:"",
+    finished?`<a href="/results?event=${key}">赛果 · ${finished} 场</a>`:""
+  ].join("");
   return `<article class="event-listing"><a class="event-open" href="/events/${escapeHtml(event.id)}">
     <span class="event-badge">${logo?`<img src="/rftv-preview/assets/events/${logo}" alt="">`:icon("rank")}</span><div><h3>${escapeHtml(event.name)}</h3><small>${escapeHtml(event.location||event.category)} · ${eventStates[event.status]}</small></div>${eventFacts(event,matches)}${icon("arrow")}</a>
-    ${next?`<a class="event-next" href="/matches/${next.id}">${next.status==="live"?"进行中":"下一场"}　${dateParts(next.start).monthDay} ${dateParts(next.start).time}　${next.teams.map(t=>escapeHtml(teams[t].short)).join(" vs ")}　→</a>`:event.status!=="finished"?'<span class="event-next">对阵待公布</span>':""}</article>`;
+    ${next?`<a class="event-next" href="/matches/${encodeURIComponent(next.id)}">${next.status==="live"?"进行中":"下一场"}　${next.start?dateParts(next.start).monthDay+" "+dateParts(next.start).time:""}　${next.teams.map(t=>escapeHtml(teams[t]?.short||"待定")).join(" vs ")}　→</a>`:
+      event.status!=="finished"?`<span class="event-next">${waiting?"赛况待更新":"对阵待公布"}</span>`:""}
+    ${paths?`<div class="event-paths">${paths}</div>`:""}</article>`;
 }
 function eventsPage() {
   document.title="赛事 · 峡谷赛程";
-  main.innerHTML=`<div class="page-heading page-heading-flex"><div><small>EVENTS</small><h1>赛事</h1></div><div class="ph-actions"><a class="an-act-btn" href="/events?archive=1">历届赛事与转会 →</a></div></div>`+`<div class="event-stack">${Object.entries(eventStates).map(([status,label])=>{
-    const rows=catalog.events.filter(e=>!e.demo&&e.status===status);
-    return panel(label,rows.length?rows.map(eventCard).join(""):`<p class="placeholder">暂无${label}的赛事</p>`);
-  }).join("")}</div>`;
+  const all=catalog.events.filter(e=>!e.demo);
+  const yearOf=e=>String(e.year||e.date_label?.match(/^[0-9]{4}/)?.[0]||"");
+  const years=[...new Set(all.map(yearOf).filter(Boolean))].sort().reverse();
+  const q=new URLSearchParams(location.search);
+  const year=years.includes(q.get("year"))?q.get("year"):"";
+  const selected=Object.hasOwn(eventStates,q.get("state"))?q.get("state"):"";
+  const pool=all.filter(e=>!year||yearOf(e)===year);
+  const groups=Object.entries(eventStates).map(([key,label])=>({
+    key,label,rows:pool.filter(e=>e.status===key)
+  }));
+  function choice(status,season,text,active){
+    const params=new URLSearchParams();
+    if(status)params.set("state",status);
+    if(season)params.set("year",season);
+    return `<a href="${escapeHtml(routeUrl("/events",params))}" ${active?'aria-current="true"':""}>${escapeHtml(text)}</a>`;
+  }
+  const cards=groups.filter(g=>g.rows.length&&(!selected||selected===g.key))
+    .map(g=>panel(g.label,g.rows.map(eventCard).join(""))).join("");
+  main.innerHTML=`<div class="page-heading page-heading-flex"><div><small>EVENTS</small><h1>赛事</h1></div><div class="ph-actions"><a class="an-act-btn" href="/events?archive=1">历届赛事 →</a></div></div>
+    <div class="event-stack">
+      <div class="panel event-selectors">
+        <nav aria-label="赛事状态">${choice("",year,"全部 "+pool.length,!selected)}${groups.map(g=>choice(g.key,year,g.label+" "+g.rows.length,g.key===selected)).join("")}</nav>
+        <nav aria-label="开赛年份">${choice(selected,"","全部年份",!year)}${years.map(y=>choice(selected,y,y,y===year)).join("")}<small>北京时间</small></nav>
+      </div>
+      ${cards||emptyState("没有符合条件的赛事","","/events","清除筛选")}
+    </div>`;
 }
 function awardBoard(detail,matches) {
   const groups=new Map();
@@ -326,10 +361,35 @@ function eventStats(matches){
     ${byHero.map(h=>`<div><span>${championAvatar(h.id,true)} ${escapeHtml(catalog.champions[h.id]?.name||h.id)}</span><span>${h.pick}</span><span>${h.ban}</span><b>${((h.pick+h.ban)*100/games.length).toFixed(1)}%</b></div>`).join("")}</div>`)}</div>`;
 }
 function eventResults(event,query,all){
-  const stage=query.get("stage")||"";
-  const list=sortMatches(all.filter(m=>(!stage||m.stage===stage)&&m.status==="finished"),true);
-  return `<section class="panel"><nav class="stage-tabs" aria-label="赛事阶段">${["",...event.stages].map(s=>`<a href="/events/${event.id}${s?"?stage="+s:"?tab=results"}" aria-current="${s===stage}">${stages[s]||"全部"}</a>`).join("")}</nav>
-    ${list.length?groupedMatches(list,stage==="knockout"?"round":"date"):emptyState("暂无赛果")}</section>`;
+  const path="/events/"+encodeURIComponent(event.id);
+  const finished=all.filter(m=>m.status==="finished");
+  const stageIds=[...new Set([...(event.stages||[]),...all.map(m=>m.stage)].filter(Boolean))];
+  const teamIds=[...new Set(finished.flatMap(m=>m.teams))].filter(id=>teams[id])
+    .sort((a,b)=>teams[a].short.localeCompare(teams[b].short));
+  const stage=stageIds.includes(query.get("stage"))?query.get("stage"):"";
+  const team=teamIds.includes(query.get("team"))?query.get("team"):"";
+  const invalid=(query.get("stage")&&!stage)||(query.get("team")&&!team);
+  const selected=team?finished.filter(m=>m.teams.includes(team)):finished;
+  const byStage=id=>id?selected.filter(m=>m.stage===id):selected;
+  const list=sortMatches(byStage(stage),true);
+  const local=(id,t)=>routeUrl(path,{...(id?{stage:id}:{tab:"results"}),...(t?{team:t}:{})});
+  const target={event:event.id,...(event.demo?{demo:"1"}:{})};
+  const tabs=["",...stageIds].map(id=>`<a href="${escapeHtml(local(id,team))}" aria-current="${id===stage}">${escapeHtml(id?stages[id]||id:"全部")} <small>${byStage(id).length}</small></a>`).join("");
+  const filter=teamIds.length?`<form data-filters><label for="event-result-team">战队</label>
+    <select id="event-result-team" name="team">${option("","全部战队",team)}${teamIds.map(id=>option(id,teams[id].short,team)).join("")}</select></form>`:"";
+  const results=routeUrl("/results",{...target,...(stage?{stage}:{}),...(team?{team}:{})});
+  function blank(){
+    if(team)return emptyState("该队在此阶段暂无赛果","可查看同阶段全部战队的比赛。",local(stage,""),"清除战队筛选");
+    const scheduled=all.some(m=>m.status!=="finished"&&(!stage||m.stage===stage));
+    if(scheduled)return emptyState("暂无赛果","此处仅列出已结束的系列赛。",routeUrl("/matches",{...target,...(stage?{stage}:{})}),"查看赛程");
+    if(finished.length)return emptyState("此阶段暂无赛果","",local("",""),"查看全部阶段");
+    return emptyState("暂无赛果","尚未收录此阶段的比赛。",path,"查看赛事总览");
+  }
+  return `<section class="panel event-results">
+    <nav class="stage-tabs" aria-label="赛事阶段">${tabs}</nav>
+    ${invalid?`<p class="event-filter-note" role="status">已忽略无效的筛选条件。<a href="${escapeHtml(local(stage,team))}">移除无效条件</a></p>`:""}
+    ${filter?`<div class="event-result-tools">${filter}${list.length?`<a href="${escapeHtml(results)}">在赛果页查看 · ${list.length} 场</a>`:""}</div>`:""}
+    ${list.length?groupedMatches(list,stage==="knockout"?"round":"date"):blank()}</section>`;
 }
 function eventPage(id){
   if(id==="lgc-s4")return legendsPage();
@@ -339,11 +399,12 @@ function eventPage(id){
   const all=eventMatches(id);
   const detail=catalog.event_details?.[id];
   const sim=query.get("sim")==="1";
-  const tab=query.has("stage")?"results":query.get("tab")||"overview";
+  const requested=query.has("stage")?"results":query.get("tab");
   const worlds=id==="worlds-2026"&&detail;
   const fullModel=Boolean(detail&&all.some(m=>m.status==="finished"));
   const tabs=worlds?{overview:"总览",results:"赛果",stats:"数据",gallery:"图集"}:{overview:"总览",results:"赛果",stats:"数据"};
-  document.title=event.name+" · "+(tabs[tab]||"总览")+" · 峡谷赛程";
+  const tab=Object.hasOwn(tabs,requested)?requested:"overview";
+  document.title=event.name+" · "+tabs[tab]+" · 峡谷赛程";
   let content;
   if(tab==="results")content=eventResults(event,query,all);
   else if(tab==="stats")content=(typeof RFTVAnalytics!=="undefined"&&RFTVAnalytics.ensure(id).totalGames>0)?RFTVAnalytics.renderWorldsEventStats("all","bpRate","desc","rix",id):eventStats(all);
@@ -366,7 +427,7 @@ function eventPage(id){
       participants([...new Set(all.flatMap(m=>m.teams))]);
   }
   const heroTitle=worlds?"2026 全球总决赛 <i>S16</i>":id==="msi-2026"?"2026 季中冠军赛 <i>MSI</i>":escapeHtml(event.name);
-  main.innerHTML=`<div class="back-row"><a class="back-link" href="/events">返回赛事列表</a><span class="breadcrumbs">赛事 / ${escapeHtml(event.short)}</span></div>
+  main.innerHTML=`<div class="back-row"><a class="back-link" href="${escapeHtml(history.state?.eventList||'/events')}">返回赛事列表</a><span class="breadcrumbs">赛事 / ${escapeHtml(event.short)}</span></div>
     <div class="event-stack"><section class="panel"><div class="tournament ${fullModel?"worlds":""}"><div><small>${escapeHtml(event.category)}　/　${eventStates[event.status]}</small>
     <h1>${heroTitle}</h1><span>${escapeHtml(event.location||"北京时间")}</span></div>${eventFacts(event,all)}</div>
     <nav class="event-tabs" aria-label="赛事栏目">${Object.entries(tabs).map(([key,label])=>`<a href="/events/${event.id}${key==="overview"?"":"?tab="+key}" aria-current="${tab===key}">${label}</a>`).join("")}</nav></section>
@@ -379,7 +440,7 @@ function classifyChannel(room){
  if(/二路|解说|解说台/.test(txt))return "costream";
  return "streamer";
 }
-const liveState={q:"",platform:"all",kind:"all",sort:"default",vodEvent:"德玛西亚杯",vodSource:"all",vodOpen:false};
+const liveState={q:"",platform:"all",kind:"all",sort:"default",vodEvent:"德玛西亚杯",vodSource:"all",vodOpen:false,vodQ:""};
 function renderLiveMain(){
  const allPlatforms=[
   ["哔哩哔哩","bili",catalog.live_channels?.bilibili||[]],
@@ -388,13 +449,12 @@ function renderLiveMain(){
  ];
  const flat=allPlatforms.flatMap(([pName,pKey,list])=>list.map((room,idx)=>({
   ...room,pName,pKey,idx,kind:classifyChannel(room)
- })));
+ }))).filter(room=>safeUrl(room.url)!=="#");
  const officials=flat.filter(r=>r.kind==="official");
- const q=liveState.q.trim().toLowerCase();
+
  let community=flat.filter(r=>r.kind!=="official").filter(r=>{
   if(liveState.platform!=="all"&&r.pKey!==liveState.platform)return false;
   if(liveState.kind!=="all"&&r.kind!==liveState.kind)return false;
-  if(q&&!`${r.name} ${r.pName} ${(r.tags||[]).join(" ")}`.toLowerCase().includes(q))return false;
   return true;
  });
  if(liveState.sort==="platform")community.sort((a,b)=>a.pKey.localeCompare(b.pKey)||a.idx-b.idx);
@@ -405,7 +465,7 @@ function renderLiveMain(){
  const kindBadge={costream:"二路解说",pro:"职业/前职业",streamer:"主播/OB"};
 
  const leftHtml=`<section class="panel live-main-panel">
-  <div class="panel-heading"><h2><span class="section-mark"></span>二路解说与主播频道</h2><span class="muted small">共 ${community.length} 个频道</span></div>
+  <div class="panel-heading"><h2><span class="section-mark"></span>二路解说与主播频道</h2><span class="muted small" role="status" data-live-count>共 ${community.length} 个频道</span></div>
   <div class="live-filter-bar">
    <input type="search" class="live-search-input" data-live-q placeholder="搜索主播、二路解说、前职业选手或标签…" value="${escapeHtml(liveState.q)}" aria-label="搜索直播间">
    <div class="live-filter-row">
@@ -419,11 +479,12 @@ function renderLiveMain(){
    </div>
   </div>
   <div class="live-cards-grid">
-   ${community.length?community.map(r=>`<a class="live-card brand-${r.pKey}" href="${escapeHtml(safeUrl(r.url))}" target="_blank" rel="noopener noreferrer">
+   ${community.map(r=>`<a class="live-card brand-${r.pKey}" href="${safeUrl(r.url)}" target="_blank" rel="noopener noreferrer">
     <div class="lc-top"><span class="lc-plat ${r.pKey}">${escapeHtml(r.pName)}</span><span class="lc-kind">${kindBadge[r.kind]||"主播"}</span></div>
     <strong>${escapeHtml(r.name)}</strong>
     <small>${escapeHtml((r.tags||[]).join(" · ")||"英雄联盟分区")}</small>
-   </a>`).join(""):emptyState("未匹配到直播频道","可清空关键词或切换平台/类型筛选。")}
+   </a>`).join("")}
+   <div class="media-empty" hidden>没有匹配的频道 <button type="button" data-live-reset>清除筛选</button></div>
   </div>
  </section>`;
 
@@ -431,7 +492,7 @@ function renderLiveMain(){
   <section class="panel">
    <div class="panel-heading"><h2><span class="section-mark"></span>官方赛事直播</h2><span class="muted small">${officials.length} 路</span></div>
    <div class="official-list">
-    ${officials.map(r=>`<a class="official-item brand-${r.pKey}" href="${escapeHtml(safeUrl(r.url))}" target="_blank" rel="noopener noreferrer">
+    ${officials.map(r=>`<a class="official-item brand-${r.pKey}" href="${safeUrl(r.url)}" target="_blank" rel="noopener noreferrer">
      <span class="lc-plat ${r.pKey}">${escapeHtml(r.pName)}</span>
      <div><strong>${escapeHtml(r.name)}</strong><small>${escapeHtml((r.tags||[]).join(" · "))}</small></div>
     </a>`).join("")}
@@ -446,8 +507,9 @@ function renderLiveMain(){
   ["LPL",v=>v.event==="LPL/次级关联"||v.event==="LPL"],
  ];
  const activeCat=allowedVods.find(([k])=>k===liveState.vodEvent)||allowedVods[0];
- const proTotal=mediaLibrary.filter(v=>allowedVods.some(([,fn])=>fn(v))).length;
- const vods=mediaLibrary.filter(v=>{
+ const playable=mediaLibrary.filter(v=>/^BV[a-zA-Z0-9]{10}$/.test(v.bvid)&&allowedVods.some(([,fn])=>fn(v)));
+ const proTotal=playable.length;
+ const vods=playable.filter(v=>{
   if(!activeCat[1](v))return false;
   if(liveState.vodSource==="official"&&!v.official)return false;
   if(liveState.vodSource==="community"&&v.official)return false;
@@ -456,7 +518,7 @@ function renderLiveMain(){
  const vodHtml=`<details class="panel an-panel live-vod-collapse" ${liveState.vodOpen?"open":""}>
   <summary class="panel-heading live-vod-summary">
    <h2><span class="section-mark"></span>赛事录像库 · ${proTotal} 部</h2>
-   <span class="muted small">${liveState.vodOpen?"点击收起 ▴":"点击展开 ▾"}</span>
+   <span class="muted small"><span class="vod-closed">展开 ▾</span><span class="vod-open">收起 ▴</span></span>
   </summary>
   <div class="live-vod-toolbar">
    <div class="an-tabs">${allowedVods.map(([g])=>`<button type="button" class="an-tab ${activeCat[0]===g?"active":""}" data-vod-ev="${escapeHtml(g)}">${escapeHtml(g)}</button>`).join("")}</div>
@@ -466,50 +528,99 @@ function renderLiveMain(){
     <button type="button" class="an-tab ${liveState.vodSource==="community"?"active":""}" data-vod-src="community">社区</button>
    </div>
   </div>
+  <div class="vod-search">
+    <input class="live-search-input" type="search" data-vod-q aria-label="搜索本赛事录像" placeholder="搜索标题、上传者或日期" value="${escapeHtml(liveState.vodQ)}">
+    <small role="status" data-vod-count></small>
+  </div>
   <div class="vod-grid-3">
-   ${vods.length?vods.map(v=>`<a class="vod-tile" href="https://www.bilibili.com/video/${encodeURIComponent(v.bvid)}/" target="_blank" rel="noopener noreferrer">
+   ${vods.map(v=>`<a class="vod-tile" href="https://www.bilibili.com/video/${encodeURIComponent(v.bvid)}/" target="_blank" rel="noopener noreferrer">
     <div class="vt-meta"><span class="sq-tag">${escapeHtml(activeCat[0])}</span><span class="vt-src ${v.official?"off":"com"}">${v.official?"官方":"社区"}</span></div>
     <strong>${escapeHtml(v.api_title)}</strong>
     <small>${escapeHtml(v.published_date)} · ${escapeHtml(v.uploader)}</small>
-   </a>`).join(""):emptyState("当前筛选暂无录像")}
+   </a>`).join("")}
+   <div class="media-empty" hidden>没有匹配的录像 <button type="button" data-vod-reset>清除筛选</button></div>
   </div>
  </details>`;
 
  return `<div id="live-page-root"><div class="live-two-col">${leftHtml}${rightHtml}</div>${vodHtml}</div>`;
 }
 function livePage(){
+ const now=Date.now();
+ const fixtures=sortMatches(catalog.matches.filter(m=>!m.demo));
+ const featured=["live","scheduled"].flatMap(state=>fixtures.filter(m=>displayStatus(m,now)===state)).slice(0,5);
  document.title="直播与回放 · 峡谷赛程";
- main.innerHTML=pageHeading("直播与回放","官方赛事主路在右侧常驻，左侧支持按平台与主播类型即时检索。","LIVE")+renderLiveMain()+`<div class="live-schedule">${panel("近期赛程",groupedMatches(sortMatches(catalog.matches.filter(m=>!m.demo&&["live","scheduled"].includes(m.status))).slice(0,5))||emptyState("暂无已确认赛程"),"/matches")}</div>`;
+ main.innerHTML=pageHeading("直播与回放","","LIVE")+renderLiveMain()+`<div class="live-schedule">${panel("近期赛程",groupedMatches(featured)||emptyState("暂无已确认赛程"),"/matches")}</div>`;
+ syncLiveFilters();
 }
-document.addEventListener("input",e=>{
- if(!e.target.matches("[data-live-q]"))return;
- liveState.q=e.target.value;
- const root=document.getElementById("live-page-root");
- if(root){
-  root.outerHTML=renderLiveMain();
-  const inp=document.querySelector("[data-live-q]");
-  if(inp){inp.focus({preventScroll:true});inp.setSelectionRange(inp.value.length,inp.value.length);}
+function filterMedia(vod){
+ const grid=document.querySelector(vod?".vod-grid-3":".live-cards-grid");
+ if(!grid)return;
+ const tokens=(vod?liveState.vodQ:liveState.q).trim().split(/\s+/).map(normalizeSearch).filter(Boolean);
+ let count=0;
+ for(const item of grid.querySelectorAll("a")){
+  const text=normalizeSearch(item.textContent);
+  item.hidden=!tokens.every(token=>text.includes(token));
+  if(!item.hidden)count++;
  }
-});
+ grid.querySelector(".media-empty").hidden=count>0;
+ document.querySelector(vod?"[data-vod-count]":"[data-live-count]").textContent=vod?count+" 部":"共 "+count+" 个频道";
+}
+const liveControls={"data-live-plat":"platform","data-live-kind":"kind","data-vod-ev":"vodEvent","data-vod-src":"vodSource"};
+function syncLiveFilters(){
+ for(const [attr,key] of Object.entries(liveControls)){
+  for(const btn of document.querySelectorAll("#live-page-root ["+attr+"]"))
+   btn.setAttribute("aria-pressed",String(btn.getAttribute(attr)===liveState[key]));
+ }
+ filterMedia(false);
+ filterMedia(true);
+}
+function refreshLive(selector){
+ const root=document.getElementById("live-page-root");
+ if(!root)return;
+ liveState.vodOpen=root.querySelector("details").open;
+ root.outerHTML=renderLiveMain();
+ syncLiveFilters();
+ document.querySelector(selector)?.focus({preventScroll:true});
+}
+document.addEventListener("toggle",e=>{
+ if(e.target.matches?.(".live-vod-collapse")&&e.target.isConnected)liveState.vodOpen=e.target.open;
+},true);
+function onMediaQuery(e){
+ if(e.isComposing||!e.target.matches("[data-live-q],[data-vod-q]"))return;
+ const vod=e.target.matches("[data-vod-q]");
+ liveState[vod?"vodQ":"q"]=e.target.value;
+ filterMedia(vod);
+}
+document.addEventListener("input",onMediaQuery);
+document.addEventListener("compositionend",onMediaQuery);
 document.addEventListener("change",e=>{
  if(!e.target.matches("[data-live-sort]"))return;
  liveState.sort=e.target.value;
- const root=document.getElementById("live-page-root");
- if(root)root.outerHTML=renderLiveMain();
+ refreshLive("[data-live-sort]");
 });
 document.addEventListener("click",e=>{
- const pBtn=e.target.closest("[data-live-plat]");
- if(pBtn){liveState.platform=pBtn.dataset.livePlat;const r=document.getElementById("live-page-root");if(r)r.outerHTML=renderLiveMain();return;}
- const kBtn=e.target.closest("[data-live-kind]");
- if(kBtn){liveState.kind=kBtn.dataset.liveKind;const r=document.getElementById("live-page-root");if(r)r.outerHTML=renderLiveMain();return;}
- const veBtn=e.target.closest("[data-vod-ev]");
- if(veBtn){liveState.vodEvent=veBtn.dataset.vodEv;liveState.vodOpen=true;const r=document.getElementById("live-page-root");if(r)r.outerHTML=renderLiveMain();return;}
- const vsBtn=e.target.closest("[data-vod-src]");
- if(vsBtn){liveState.vodSource=vsBtn.dataset.vodSrc;liveState.vodOpen=true;const r=document.getElementById("live-page-root");if(r)r.outerHTML=renderLiveMain();return;}
- const sum=e.target.closest(".live-vod-summary");
- if(sum){const det=sum.closest("details");if(det)setTimeout(()=>{liveState.vodOpen=det.open;},0);}
+ if(!e.target.closest("#live-page-root"))return;
+ if(e.target.closest("[data-live-reset]")){
+  Object.assign(liveState,{q:"",platform:"all",kind:"all"});
+  return refreshLive("[data-live-q]");
+ }
+ if(e.target.closest("[data-vod-reset]")){
+  Object.assign(liveState,{vodQ:"",vodSource:"all"});
+  return refreshLive("[data-vod-q]");
+ }
+ for(const [attr,key] of Object.entries(liveControls)){
+  const btn=e.target.closest("["+attr+"]");
+  if(!btn)continue;
+  liveState[key]=btn.getAttribute(attr);
+  return refreshLive("["+attr+'][aria-pressed="true"]');
+ }
 });
 document.addEventListener("click",e=>{
+  for(const menu of document.querySelectorAll(".site-actions details[open]")){
+    if(!menu.contains(e.target)||e.target.closest("a[href]"))menu.open=false;
+  }
+});
+document.addEventListener("focusin",e=>{
   for(const menu of document.querySelectorAll(".site-actions details[open]")){
     if(!menu.contains(e.target))menu.open=false;
   }

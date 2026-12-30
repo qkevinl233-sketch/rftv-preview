@@ -10,13 +10,28 @@
   if(/^(选手|战队|队伍|队长|位置|英雄|使用者|对位英雄|参赛队伍|对阵|赛事|赛果)$/.test(title))return value;
   const kda=value.match(/^(\d+)\s*[-/]\s*(\d+)\s*[-/]\s*(\d+)$/);
   if(kda&&/K.?D.?A/i.test(title))return (+kda[1]+ +kda[3])/Math.max(1,+kda[2]);
+  if(title==="名次"){
+   if(value==="冠军")return 1;
+   if(value==="亚军")return 2;
+   const rank=value.match(/^第?\s*(\d+)/);
+   if(rank)return Number(rank[1]);
+  }
   const clock=value.match(/^(\d+):(\d+)$/);
-  if(clock)return +clock[1]*60 + +clock[2];
+  if(clock&&!/战绩|胜\s*[/／]\s*负/.test(title))return +clock[1]*60 + +clock[2];
   const record=value.match(/^(\d+)\s*[–:/-]\s*(\d+)$/);
   if(record)return +record[1]*10000-record[2];
   const n=value.match(/^[¥$#￥]?\s*([+−-]?\d+(?:\.\d+)?)\s*([kKmM万亿]?)/);
   if(!n)return value;
   return Number(n[1].replace('−','-'))*({k:1000,m:1000000,万:10000,亿:100000000}[n[2].toLowerCase()]||1);
+ }
+ function direction(h){
+  return h.tagName==="TH"?h.getAttribute("aria-sort"):h.dataset.orderDirection;
+ }
+ function describe(h){
+  const state=direction(h);
+  const action=state==="descending"?"当前降序，再次激活升序":state==="ascending"?"当前升序，再次激活恢复原序":"激活后降序";
+  h.title=[h.dataset.orderHelp,action].filter(Boolean).join(" · ");
+  if(h.tagName!=="TH")h.setAttribute("aria-label",h.dataset.orderLabel+"，"+action);
  }
  function prepare(root){
   for(const h of root.querySelectorAll(selector)){
@@ -26,17 +41,23 @@
    h.dataset.orderLabel=label;
    h.tabIndex=0;
    if(h.tagName!=="TH")h.setAttribute("role","button");
-   h.title=label==="K-D-A"?"按 (击杀 + 助攻) ÷ max(1, 死亡) 排序":"点击按"+label+"排序";
+   h.dataset.orderHelp=h.title||(/K.?D.?A/i.test(label)?"按 (击杀 + 助攻) ÷ max(1, 死亡) 排序":"按"+label+"排序");
+   describe(h);
   }
  }
  function order(h){
   const head=h.parentElement,table=h.closest("table");
   const index=Array.from(head.children).indexOf(h);
-  const cur=h.getAttribute("aria-sort");
+  const cur=direction(h);
   const next=cur==="descending"?"ascending":cur==="ascending"?null:"descending";
   const desc=next==="descending";
-  for(const col of head.children)col.removeAttribute("aria-sort");
-  if(next)h.setAttribute("aria-sort",next);
+  for(const col of head.children){
+   if(!col.hasAttribute("data-order-label"))continue;
+   const attr=col.tagName==="TH"?"aria-sort":"data-order-direction";
+   if(col===h&&next)col.setAttribute(attr,next);
+   else col.removeAttribute(attr);
+   describe(col);
+  }
   if(h.matches("[data-ev-sort],[data-pcm-sort]")){
    // Keep full-dataset sorting before the analytics panel takes its top 24.
    const field=h.hasAttribute("data-ev-sort")?"evDir":"pcmDir";
@@ -47,6 +68,7 @@
     if(nextEl&&nextEl.textContent.replace(/[⇅▴▾]/g,"").trim()===h.dataset.orderLabel){
      if(next)nextEl.setAttribute("aria-sort",next);
      else nextEl.removeAttribute("aria-sort");
+     describe(nextEl);
      if(document.activeElement===document.body)nextEl.focus({preventScroll:true});
     }
    });
@@ -82,7 +104,9 @@
  },true);
  document.addEventListener("keydown",e=>{
   if(e.target.matches("[data-order-label]")&&["Enter"," "].includes(e.key)){
-   e.preventDefault();e.target.click();
+   if(e.isComposing||e.altKey||e.ctrlKey||e.metaKey||e.shiftKey)return;
+   e.preventDefault();
+   if(!e.repeat)e.target.click();
   }
  });
  const root=document.querySelector("#main");
@@ -103,10 +127,11 @@ function directoryOrder(query,rows,fields){
    return (asc?1:-1)*(typeof x==="number"?x-y:collator.compare(x,y));
   });
  }
- return `<div class="directory-order" aria-label="排序">${Object.entries(fields).map(([key,[label]])=>{
+ return `<div class="directory-order" role="group" aria-label="排序">${Object.entries(fields).map(([key,[label]])=>{
   const active=key===selected;
   const nextDir=!active?'desc':(!asc?'asc':'reset');
-  return `<button type="button" data-list-order="${key}" aria-pressed="${active}" data-direction="${nextDir}">${label} ${active?asc?'↑':'↓':'↕'}</button>`;
+  const hint=!active?"激活后降序":asc?"当前升序，再次激活恢复原序":"当前降序，再次激活升序";
+  return `<button type="button" aria-label="${label}，${hint}" title="${hint}" data-list-order="${key}" aria-pressed="${active}" data-direction="${nextDir}">${label} ${active?asc?'↑':'↓':'↕'}</button>`;
  }).join("")}</div>`;
 }
 document.addEventListener("click",e=>{
@@ -117,4 +142,5 @@ document.addEventListener("click",e=>{
  else{q.set("order",b.dataset.listOrder);q.set("direction",b.dataset.direction);}
  q.delete("page");
  navigate(routeUrl(currentUrl().split(/[?#]/)[0],q),{keepScroll:true});
+ document.querySelector('[data-list-order="'+CSS.escape(b.dataset.listOrder)+'"]')?.focus({preventScroll:true});
 });

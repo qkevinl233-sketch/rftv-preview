@@ -130,7 +130,7 @@ input,select,button,textarea{color:var(--text)}
 .lg-pair select{width:100%;padding:8px;margin-top:4px}
 .lg-model{padding:16px;text-align:center}.lg-model>div{display:flex;justify-content:space-between;font-size:16px}.lg-bar{height:8px;background:var(--red);margin:10px 0 20px}.lg-bar span{background:var(--blue)}
 @media(max-width:900px){.lg-grid,.lg-dates{grid-template-columns:1fr}.lg-match{grid-template-columns:1fr 42px 48px 42px 48px;padding:5px;gap:3px}.lg-banner .legend-cup{width:98px;top:25%;right:3%}.lg-pair{padding:10px}.lg-banner>div:last-child{padding:20px 14px}}
-body .masthead .mast-logo b{font-family:"Segoe UI",Arial,sans-serif!important;font-weight:400;letter-spacing:.035em;line-height:1}
+body .masthead .mast-logo b{font-family:inherit;font-weight:800;letter-spacing:.035em;line-height:1}
 .topic-links a,.lg-roster a{display:flex;align-items:center;gap:24px;padding:11px 16px;border-bottom:1px solid var(--line)}
 .topic-links a{justify-content:space-between;gap:6px;font-weight:bold}
 .topic-links span,.lg-roster span{color:var(--muted);font-size:12px;font-weight:400}
